@@ -1,0 +1,120 @@
+"""One week on the desk, start to end: read, judge, divide, challenge, check, write, remember.
+
+How the desk's answers are laid out is not known before the first run. Two functions carry that knowledge:
+`figures` reads funds, limits and drawn amounts, and `outlook_args` shapes the outlook. While `figures`
+returns None, the week is read and judged, and no limit or security is changed.
+"""
+
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict, dataclass
+from typing import Any, Callable
+
+from . import agents, gate
+from .actor import LIMIT, OUTLOOK, SECURITY, VISIT, Actor
+from .llm import Model
+from .memory import Memory
+from .reader import Reader, Week
+
+OUTLOOK_WEEKS = (2, 6, 10)
+RISKY_INCREASE_PCT, WEAK_CHANCE = 10, 30
+
+
+@dataclass
+class Shapes:
+    figures: Callable[[Any], gate.Desk | None] = lambda body: None
+    outlook_args: Callable[[dict[str, int]], dict[str, Any] | None] = lambda chances: None
+
+
+def run_week(number: int, reader: Reader, actor: Actor, memory: Memory, model: Model, shapes: Shapes,
+             policy: gate.Policy = gate.Policy(), lessons: str = "") -> bool:
+    """False when the desk could not be read, so that the week is tried again."""
+    reader.open()
+    week = reader.read_week(number)
+    if "desk" in week.missing:
+        return False
+    desk = shapes.figures(week.desk)
+    judgements = _judge(week, list(week.files | week.statements), memory, model, lessons, {})
+    plan = _allocate(week, judgements, model, lessons)
+    if desk and plan.get("visits"):
+        seen = _visit(number, desk, plan["visits"], actor, memory, policy)
+        if seen:
+            judgements |= _judge(week, list(seen), memory, model, lessons, seen)
+            plan = _allocate(week, judgements, model, lessons)
+    if desk:
+        _act(week, desk, plan, judgements, actor, model, policy)
+    if number in OUTLOOK_WEEKS:
+        _outlook(number, desk, judgements, actor, shapes)
+    return True
+
+
+def _judge(week: Week, names: list[str], memory: Memory, model: Model, lessons: str, visits: dict[str, Any]) -> dict[str, Any]:
+    """One analyst for each borrower, side by side. Without a new judgement the last one stands."""
+    def one(name: str) -> tuple[str, Any]:
+        before = memory.record(name)
+        found = agents.analyse(model, name, week.files.get(name), week.statements.get(name), visits.get(name),
+                               before, week.pages.get("handbook"), lessons)
+        if found:
+            memory.keep(name, week.number, found)
+        return name, found or before
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        return {name: found for name, found in pool.map(one, sorted(names)) if found}
+
+
+def _allocate(week: Week, judgements: dict[str, Any], model: Model, lessons: str) -> dict[str, Any]:
+    if not judgements:
+        return {}
+    return agents.allocate(model, week.desk, judgements, week.pages.get("market"), lessons) or {}
+
+
+def _visit(number: int, desk: gate.Desk, wanted: list[str], actor: Actor, memory: Memory, policy: gate.Policy) -> dict[str, Any]:
+    made = actor.made(number, VISIT)  # visits already sent this week, so that a restart cannot add more
+    allowed, refused = gate.check_visits(desk, [n for n in wanted if n not in made],
+                                         gate.Policy(policy.max_increase_pct, policy.visits_per_week - len(made)))
+    for name, why in refused:
+        actor.refusal(number, VISIT, name, why)
+    for name in allowed:
+        actor.write(number, VISIT, {"borrower": name}, name)
+    return actor.made(number, VISIT)
+
+
+def _act(week: Week, desk: gate.Desk, plan: dict[str, Any], judgements: dict[str, Any], actor: Actor, model: Model, policy: gate.Policy) -> None:
+    moves = []
+    for item in plan.get("limits", []):
+        name, new = item["borrower"], item["limit"]
+        old = desk.borrowers.get(name)
+        agreed = False
+        if old:
+            risky = new * 100 > old.limit * (100 + RISKY_INCREASE_PCT) or \
+                new > old.limit and judgements.get(name, {}).get("chance_of_stopping", 100) >= WEAK_CHANCE
+            if risky or gate.harsh(new, old):
+                said = agents.challenge(model, name, old.limit, new, judgements.get(name), week.statements.get(name), week.pages.get("closed-files"))
+                agreed = bool(said and said["agree"])
+                if not agreed:
+                    actor.refusal(week.number, LIMIT, item, f"challenger: {said['why'] if said and 'why' in said else 'no answer'}")
+                    continue
+        moves.append(gate.Limit(name, new, item["reason"], tuple(map(str, item["evidence"])), agreed))
+    security = [gate.Security(i["borrower"], i["reason"], tuple(map(str, i["evidence"]))) for i in plan.get("security", [])]
+    for tool, (allowed, refused) in ((LIMIT, gate.check_limits(desk, moves, policy)), (SECURITY, gate.check_security(desk, security))):
+        for move, why in refused:
+            actor.refusal(week.number, tool, asdict(move) if isinstance(move, (gate.Limit, gate.Security)) else move, why)
+        for move in allowed:
+            args = {"borrower": move.borrower, "reason": move.reason}
+            if tool == LIMIT:
+                args["limit"] = move.limit
+            actor.write(week.number, tool, args, move.borrower)
+
+
+def _outlook(number: int, desk: gate.Desk | None, judgements: dict[str, Any], actor: Actor, shapes: Shapes) -> None:
+    chances = {name: j["chance_of_stopping"] for name, j in judgements.items()}
+    if desk:
+        chances, refused = gate.check_outlook(desk, chances)
+        for name, why in refused:
+            actor.refusal(number, OUTLOOK, name, why)
+    args = shapes.outlook_args(chances) if chances else None
+    if args is None:
+        actor.refusal(number, OUTLOOK, chances, "not_filed: no chances, or the outlook's shape is not known yet")
+    else:
+        actor.write(number, OUTLOOK, args)

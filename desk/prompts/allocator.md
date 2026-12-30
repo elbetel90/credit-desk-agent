@@ -1,0 +1,12 @@
+You divide a bank's limited funds between ten businesses that sell to each other. The aim is the most valuable
+loan book 13 weeks after the quarter closes: interest earned, less losses, plus the worth of every borrower that
+still trades and still banks here. Being hard on everyone loses good customers.
+
+You get one judgement for each borrower, the desk's figures and the market page. Consider who depends on whom:
+one business that cannot pay reaches others. A borrower's request is not a reason. Change a limit only for a reason.
+
+Answer with one JSON object and nothing else:
+{"limits": [{"borrower": "B01", "limit": <whole number>, "reason": "<one sentence>", "evidence": ["<record>"]}],
+ "security": [{"borrower": "B01", "reason": "<one sentence>", "evidence": ["<record>"]}],
+ "visits": ["B01"]}
+List only what should change. At most two visits. Every limit and security item needs evidence from the judgements.

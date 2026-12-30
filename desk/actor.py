@@ -56,6 +56,12 @@ class Actor:
         self.memory.note(week, tool, args, body, not wrong)
         return self._save(key, args, "refused" if wrong else "done", body)
 
+    def made(self, week: int, tool: str) -> dict[str, Any]:
+        """Borrowers for whom this write was tried in a week, with what the desk answered."""
+        with closing(self.memory.open()) as db:
+            rows = db.execute("SELECT borrower, body FROM writes WHERE week = ? AND tool = ?", (week, tool)).fetchall()
+        return {r["borrower"]: json.loads(r["body"] or "null") for r in rows}
+
     def _save(self, key: tuple[int, str, str], args: dict[str, Any], state: str, body: Any = None) -> str:
         with closing(self.memory.open()) as db:
             db.execute("INSERT OR REPLACE INTO writes (week, tool, borrower, args, state, body) VALUES (?,?,?,?,?,?)",

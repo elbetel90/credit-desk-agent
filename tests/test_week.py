@@ -1,0 +1,98 @@
+"""A whole quarter against the invented desk, with a scripted model."""
+
+import json
+
+import pytest
+from fake_desk import FakeDesk
+
+from desk import gate
+from desk.actor import Actor
+from desk.llm import Answer, SpendLimit
+from desk.memory import Memory
+from desk.reader import Reader
+from desk.week import Shapes, run_week
+
+SHAPES = Shapes(
+    figures=lambda body: gate.Desk(funds=10_000, cap=8_000, borrowers={
+        b["id"]: gate.Borrower(limit=b["limit"], drawn=b["limit"] // 2) for b in body["borrowers"]}),
+    outlook_args=lambda chances: {"chances": chances})
+
+
+class Script:
+    """Answers by agent. Keeps what each one was shown."""
+
+    def __init__(self, plan, agree=True):
+        self.plan, self.agree, self.seen = plan, agree, []
+
+    def complete(self, *, tier, system, prompt):
+        agent = "analyst" if system.startswith("You judge") else "allocator" if system.startswith("You divide") else "challenger"
+        self.seen.append((agent, prompt))
+        said = {"analyst": {"chance_of_stopping": 10, "verdict": "trading", "evidence": ["statement week 1"]},
+                "allocator": self.plan, "challenger": {"agree": self.agree, "why": "statement week 1"}}[agent]
+        return Answer(json.dumps(said), "scripted", 1, 1, 0.0)
+
+
+def limit(borrower, amount):
+    return {"borrower": borrower, "limit": amount, "reason": "steady sales", "evidence": ["statement week 1"]}
+
+
+@pytest.fixture
+def quarter(tmp_path):
+    desk, memory = FakeDesk(), Memory(tmp_path / "run.sqlite")
+
+    def run(model, weeks=(1,), shapes=SHAPES):
+        for number in weeks:
+            actor = Actor(desk, memory, lambda: False, desk.limits.get)
+            assert run_week(number, Reader(desk, memory), actor, memory, model, shapes)
+        return desk, memory
+    return run
+
+
+def written(desk, tool):
+    return [a for t, a in desk.calls if t == tool]
+
+
+def test_a_quarter_runs_and_files_the_outlook_three_times(quarter):
+    desk, _ = quarter(Script({"limits": [limit("B01", 1_050)]}), weeks=range(1, 14))
+    assert len(written(desk, "credit_file_outlook")) == 3
+    assert len(written(desk, "credit_set_limit")) == 13
+    assert len(written(desk, "credit_open_desk")) == 1
+
+
+def test_an_analyst_sees_one_borrower_only(quarter):
+    model = Script({})
+    quarter(model)
+    first = [p for agent, p in model.seen if agent == "analyst"]
+    assert len(first) == 2 and not any("B01" in p and "B02" in p for p in first)
+
+
+def test_a_week_worked_twice_changes_the_desk_once(quarter):
+    model = Script({"limits": [limit("B01", 1_050)], "visits": ["B01", "B02"]})
+    desk, _ = quarter(model, weeks=(1, 1))
+    assert len(written(desk, "credit_set_limit")) == 1 and len(written(desk, "credit_send_officer")) == 2
+
+
+def test_the_challenger_can_stop_a_large_increase(quarter):
+    desk, memory = quarter(Script({"limits": [limit("B01", 1_200)]}, agree=False))
+    assert not written(desk, "credit_set_limit")
+    assert any(r["body"].startswith("challenger") for r in memory.journal() if r["tool"].startswith("refused"))
+
+
+def test_the_gate_stops_what_the_challenger_agreed_to(quarter):
+    desk, _ = quarter(Script({"limits": [limit("B01", 9_000)]}))
+    assert not written(desk, "credit_set_limit")
+
+
+def test_without_a_model_budget_the_week_is_read_and_nothing_changes(quarter):
+    class Broke:
+        def complete(self, **_):
+            raise SpendLimit("0 used of 0")
+
+    desk, memory = quarter(Broke(), weeks=(1, 2))
+    assert not [t for t, _ in desk.calls if t in ("credit_set_limit", "credit_file_outlook")]
+    assert any(r["tool"] == "credit_read_statement" for r in memory.journal())
+
+
+def test_while_the_figures_cannot_be_read_no_limit_is_changed(quarter):
+    desk, _ = quarter(Script({"limits": [limit("B01", 1_050)], "visits": ["B01"]}), shapes=Shapes())
+    assert not written(desk, "credit_set_limit") and not written(desk, "credit_send_officer")
