@@ -44,7 +44,7 @@ def test_a_harsh_step_needs_the_challenger():
 
 def test_a_move_needs_a_reason_and_a_record():
     assert why(move("B02", 3_900, reason=" "), move("B01", 3_900, evidence=())) == ["no_reason", "no_evidence"]
-    assert check_security(DESK, [Security("B02", "late", ())])[1][0][1] == "no_evidence"
+    assert check_security(DESK.borrowers, [Security("B02", "late", ())])[1][0][1] == "no_evidence"
 
 
 def test_one_limit_move_for_a_borrower_in_a_week():
@@ -52,7 +52,7 @@ def test_one_limit_move_for_a_borrower_in_a_week():
 
 
 def test_two_visits_a_week():
-    allowed, refused = check_visits(DESK, ["B01", "B01", "B02", "B03"])
+    allowed, refused = check_visits(DESK.borrowers, ["B01", "B01", "B02", "B03"])
     assert allowed == ["B01", "B02"] and [w for _, w in refused] == ["already_visiting", "no_visit_left"]
 
 
