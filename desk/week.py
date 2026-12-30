@@ -37,13 +37,15 @@ def run_week(number: int, reader: Reader, actor: Actor, memory: Memory, model: M
     desk = shapes.figures(week.desk)
     judgements = _judge(week, list(week.files | week.statements), memory, model, lessons, {})
     plan = _allocate(week, judgements, model, lessons)
-    if desk and plan.get("visits"):
-        seen = _visit(number, desk, plan["visits"], actor, memory, policy)
+    known = set(week.files) | set(week.statements) | set(desk.borrowers if desk else ())
+    if plan.get("visits"):  # a visit or security uses no funds, so it needs only to know the borrower
+        seen = _visit(number, known, plan["visits"], actor, memory, policy)
         if seen:
             judgements |= _judge(week, list(seen), memory, model, lessons, seen)
             plan = _allocate(week, judgements, model, lessons)
+    _secure(week.number, known, plan, actor)
     if desk:
-        _act(week, desk, plan, judgements, actor, model, policy)
+        _set_limits(week, desk, plan, judgements, actor, model, policy)
     if number in OUTLOOK_WEEKS:
         _outlook(number, desk, judgements, actor, shapes)
     return True
@@ -69,9 +71,9 @@ def _allocate(week: Week, judgements: dict[str, Any], model: Model, lessons: str
     return agents.allocate(model, week.desk, judgements, week.pages.get("market"), lessons) or {}
 
 
-def _visit(number: int, desk: gate.Desk, wanted: list[str], actor: Actor, memory: Memory, policy: gate.Policy) -> dict[str, Any]:
+def _visit(number: int, known: set[str], wanted: list[str], actor: Actor, memory: Memory, policy: gate.Policy) -> dict[str, Any]:
     made = actor.made(number, VISIT)  # visits already sent this week, so that a restart cannot add more
-    allowed, refused = gate.check_visits(desk, [n for n in wanted if n not in made],
+    allowed, refused = gate.check_visits(known, [n for n in wanted if n not in made],
                                          gate.Policy(policy.max_increase_pct, policy.visits_per_week - len(made)))
     for name, why in refused:
         actor.refusal(number, VISIT, name, why)
@@ -80,7 +82,23 @@ def _visit(number: int, desk: gate.Desk, wanted: list[str], actor: Actor, memory
     return actor.made(number, VISIT)
 
 
-def _act(week: Week, desk: gate.Desk, plan: dict[str, Any], judgements: dict[str, Any], actor: Actor, model: Model, policy: gate.Policy) -> None:
+def _write(number: int, tool: str, move: gate.Limit | gate.Security, actor: Actor) -> None:
+    args = {"borrower": move.borrower, "reason": move.reason}
+    if isinstance(move, gate.Limit):
+        args["limit"] = move.limit
+    actor.decision(number, tool, asdict(move), actor.write(number, tool, args, move.borrower))
+
+
+def _secure(number: int, known: set[str], plan: dict[str, Any], actor: Actor) -> None:
+    moves = [gate.Security(i["borrower"], i["reason"], tuple(map(str, i["evidence"]))) for i in plan.get("security", [])]
+    allowed, refused = gate.check_security(known, moves)
+    for move, why in refused:
+        actor.refusal(number, SECURITY, asdict(move), why)
+    for move in allowed:
+        _write(number, SECURITY, move, actor)
+
+
+def _set_limits(week: Week, desk: gate.Desk, plan: dict[str, Any], judgements: dict[str, Any], actor: Actor, model: Model, policy: gate.Policy) -> None:
     moves = []
     for item in plan.get("limits", []):
         name, new = item["borrower"], item["limit"]
@@ -96,15 +114,17 @@ def _act(week: Week, desk: gate.Desk, plan: dict[str, Any], judgements: dict[str
                     actor.refusal(week.number, LIMIT, item, f"challenger: {said['why'] if said and 'why' in said else 'no answer'}")
                     continue
         moves.append(gate.Limit(name, new, item["reason"], tuple(map(str, item["evidence"])), agreed))
-    security = [gate.Security(i["borrower"], i["reason"], tuple(map(str, i["evidence"]))) for i in plan.get("security", [])]
-    for tool, (allowed, refused) in ((LIMIT, gate.check_limits(desk, moves, policy)), (SECURITY, gate.check_security(desk, security))):
-        for move, why in refused:
-            actor.refusal(week.number, tool, asdict(move) if isinstance(move, (gate.Limit, gate.Security)) else move, why)
-        for move in allowed:
-            args = {"borrower": move.borrower, "reason": move.reason}
-            if tool == LIMIT:
-                args["limit"] = move.limit
-            actor.write(week.number, tool, args, move.borrower)
+    allowed, refused = gate.check_limits(desk, moves, policy)
+    for move, why in refused:
+        actor.refusal(week.number, LIMIT, asdict(move), why)
+    # Every borrower gets a limit every week: where no move passed, the one in force is set again.
+    moved = {move.borrower for move in allowed}
+    for name, old in desk.borrowers.items():
+        if name not in moved:
+            verdict = judgements.get(name, {}).get("verdict") or "no judgement this week"
+            allowed.append(gate.Limit(name, old.limit, f"Held: {verdict}", tuple(map(str, judgements.get(name, {}).get("evidence") or ["desk figures"]))))
+    for move in allowed:
+        _write(week.number, LIMIT, move, actor)
 
 
 def _outlook(number: int, desk: gate.Desk | None, judgements: dict[str, Any], actor: Actor, shapes: Shapes) -> None:

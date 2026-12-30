@@ -16,7 +16,7 @@ tick -> controller: store it, skip if already worked
      -> officer visits (code sends them) -> analyst again for visited borrowers -> allocator again
      -> challenger: harsh steps, increases over 10%, any increase at a 30% or higher chance of stopping
      -> gate (code): funds, single-borrower/group limit, move size
-     -> actor (code): writes to the desk, files the outlook when due
+     -> actor (code): a limit for every borrower (held if nothing passed), security, the outlook when due
      -> memory: what was read, judged, decided, filed
 ```
 

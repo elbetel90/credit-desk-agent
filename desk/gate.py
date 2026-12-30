@@ -7,6 +7,7 @@ run, so the gate takes them already read. What it does not know, it does not all
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Collection
 
 
 @dataclass(frozen=True)
@@ -104,19 +105,19 @@ def _refusal(desk: Desk, now: dict[str, int], move: Limit, policy: Policy, seen:
     return "over_central_bank_limit" if sum(used[n] for n in together) > desk.cap else None
 
 
-def check_security(desk: Desk, moves: list[Security]) -> tuple[list[Security], list[Refusal]]:
+def check_security(known: Collection[str], moves: list[Security]) -> tuple[list[Security], list[Refusal]]:
     allowed, refused = [], []
     for move in moves:
-        why = "unknown_borrower" if move.borrower not in desk.borrowers else unsupported(move)
+        why = "unknown_borrower" if move.borrower not in known else unsupported(move)
         refused.append((move, why)) if why else allowed.append(move)
     return allowed, refused
 
 
-def check_visits(desk: Desk, borrowers: list[str], policy: Policy = Policy()) -> tuple[list[str], list[Refusal]]:
+def check_visits(known: Collection[str], borrowers: list[str], policy: Policy = Policy()) -> tuple[list[str], list[Refusal]]:
     allowed, refused = [], []
     for name in borrowers:
-        if name not in desk.borrowers or name in allowed:
-            refused.append((name, "unknown_borrower" if name not in desk.borrowers else "already_visiting"))
+        if name not in known or name in allowed:
+            refused.append((name, "unknown_borrower" if name not in known else "already_visiting"))
         elif len(allowed) >= policy.visits_per_week:
             refused.append((name, "no_visit_left"))
         else:

@@ -68,6 +68,10 @@ class Actor:
                        (*key, canonical(args), state, json.dumps(body)))
         return state
 
+    def decision(self, week: int, tool: str, move: dict[str, Any], outcome: str) -> None:
+        """A move the gate allowed, with the reason and the records it rests on, and what became of it."""
+        self.memory.note(week, f"decision:{tool}", {"borrower": move["borrower"]}, {**move, "outcome": outcome}, outcome == "done")
+
     def refusal(self, week: int, tool: str, move: Any, why: str) -> None:
         """A move the gate stopped is kept with the reason: it is the evidence that the check works."""
         self.memory.note(week, f"refused:{tool}", {"move": repr(move)}, why, False)

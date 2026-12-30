@@ -55,7 +55,7 @@ def written(desk, tool):
 def test_a_quarter_runs_and_files_the_outlook_three_times(quarter):
     desk, _ = quarter(Script({"limits": [limit("B01", 1_050)]}), weeks=range(1, 14))
     assert len(written(desk, "credit_file_outlook")) == 3
-    assert len(written(desk, "credit_set_limit")) == 13
+    assert len(written(desk, "credit_set_limit")) == 26  # both borrowers, every week
     assert len(written(desk, "credit_open_desk")) == 1
 
 
@@ -69,30 +69,31 @@ def test_an_analyst_sees_one_borrower_only(quarter):
 def test_a_week_worked_twice_changes_the_desk_once(quarter):
     model = Script({"limits": [limit("B01", 1_050)], "visits": ["B01", "B02"]})
     desk, _ = quarter(model, weeks=(1, 1))
-    assert len(written(desk, "credit_set_limit")) == 1 and len(written(desk, "credit_send_officer")) == 2
+    assert len(written(desk, "credit_set_limit")) == 2 and len(written(desk, "credit_send_officer")) == 2
 
 
 def test_the_challenger_can_stop_a_large_increase(quarter):
     desk, memory = quarter(Script({"limits": [limit("B01", 1_200)]}, agree=False))
-    assert not written(desk, "credit_set_limit")
+    assert desk.limits["B01"] == 1000
     assert any(r["body"].startswith("challenger") for r in memory.journal() if r["tool"].startswith("refused"))
 
 
 def test_the_gate_stops_what_the_challenger_agreed_to(quarter):
     desk, _ = quarter(Script({"limits": [limit("B01", 9_000)]}))
-    assert not written(desk, "credit_set_limit")
+    assert desk.limits["B01"] == 1000
 
 
-def test_without_a_model_budget_the_week_is_read_and_nothing_changes(quarter):
+def test_without_a_model_budget_every_limit_is_held(quarter):
     class Broke:
         def complete(self, **_):
             raise SpendLimit("0 used of 0")
 
     desk, memory = quarter(Broke(), weeks=(1, 2))
-    assert not [t for t, _ in desk.calls if t in ("credit_set_limit", "credit_file_outlook")]
+    assert desk.limits == {"B01": 1000, "B02": 2000} and len(written(desk, "credit_set_limit")) == 4
+    assert not written(desk, "credit_file_outlook")
     assert any(r["tool"] == "credit_read_statement" for r in memory.journal())
 
 
 def test_while_the_figures_cannot_be_read_no_limit_is_changed(quarter):
     desk, _ = quarter(Script({"limits": [limit("B01", 1_050)], "visits": ["B01"]}), shapes=Shapes())
-    assert not written(desk, "credit_set_limit") and not written(desk, "credit_send_officer")
+    assert not written(desk, "credit_set_limit") and len(written(desk, "credit_send_officer")) == 1
