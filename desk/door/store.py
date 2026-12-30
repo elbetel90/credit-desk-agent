@@ -59,6 +59,11 @@ class Store:
         with self.transaction() as db:
             db.execute("UPDATE events SET done = 1 WHERE seq = ?", (seq,))
 
+    def ordinal(self, run_id: str, seq: int) -> int:
+        """Which of its run's events this one is, counted from 1. The same after a restart."""
+        with self.transaction() as db:
+            return db.execute("SELECT COUNT(*) FROM events WHERE session = ? AND seq <= ?", (run_id, seq)).fetchone()[0]
+
     def session(self, run_id: str) -> tuple[dict[str, Any], bool] | None:
         """What start_session said, and whether the run has been stopped."""
         with self.transaction() as db:

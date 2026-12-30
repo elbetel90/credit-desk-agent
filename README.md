@@ -9,6 +9,19 @@ python3.11 -m venv .venv
 .venv/bin/python -m pytest        # no model calls, no network
 ```
 
+## Run in Sim Hours
+
+Register an endpoint on the operator contract with the relay transport. Save its key in
+`~/.config/simhours/credit-desk-relay.key` (mode 600), then run both:
+
+```
+.venv/bin/python -m desk.door     # answers Sim Hours
+.venv/bin/python -m desk.worker   # works the ticks
+```
+
+The worker calls a model only with `OPENROUTER_API_KEY` set and `live_limit_usd` in `models.yaml` above 0.
+What a run saves stays in `.local/`, which is not committed.
+
 ## Credit
 
 `desk/mcp.py`, `desk/llm.py` and the relay loop in `desk/door/` are adapted from our own Week 3 operator agent.
