@@ -1,6 +1,6 @@
 # Credit desk: design
 
-Status: proposed, not yet built. Sizes are budgets, to be replaced with measured figures from runs.
+Status: built and tested against an invented desk; not yet run on the platform. Sizes are budgets, to be replaced with measured figures from runs.
 
 ## Rule of the design
 
@@ -13,8 +13,8 @@ tick -> controller: store it, skip if already worked
      -> reader (code): desk, files, statements, pages -> figures per borrower
      -> analysts (10, in parallel): one judgement per borrower
      -> allocator: proposed limits, security, visits
-     -> officer visits (code sends them) -> analyst again for visited borrowers
-     -> challenger: large or risky moves only
+     -> officer visits (code sends them) -> analyst again for visited borrowers -> allocator again
+     -> challenger: harsh steps, increases over 10%, any increase at a 30% or higher chance of stopping
      -> gate (code): funds, single-borrower/group limit, move size
      -> actor (code): writes to the desk, files the outlook when due
      -> memory: what was read, judged, decided, filed
