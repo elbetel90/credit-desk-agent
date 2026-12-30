@@ -1,0 +1,132 @@
+"""Every limit on what the desk may do, checked in code. No agent can argue its way past one.
+
+The amounts come from the desk. How they are read out of its answers is not known before the first
+run, so the gate takes them already read. What it does not know, it does not allow.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Borrower:
+    limit: int
+    drawn: int
+    group: str | None = None  # borrowers with the same owners; None: on its own
+
+
+@dataclass(frozen=True)
+class Desk:
+    funds: int
+    borrowers: dict[str, Borrower]
+    cap: int | None = None  # the central bank's limit for one borrower or group
+
+
+@dataclass(frozen=True)
+class Policy:
+    max_increase_pct: int = 25  # provisional, until CREDIT_POLICY.md is written
+    visits_per_week: int = 2
+
+
+@dataclass(frozen=True)
+class Limit:
+    borrower: str
+    limit: int
+    reason: str
+    evidence: tuple[str, ...]  # the records the reason rests on
+    challenged: bool = False  # the challenger agreed
+
+
+@dataclass(frozen=True)
+class Security:
+    borrower: str
+    reason: str
+    evidence: tuple[str, ...]
+
+
+Refusal = tuple[object, str]
+
+
+def exposure(limit: int, drawn: int) -> int:
+    """An open limit uses the limit, or the drawn amount where that is higher."""
+    return max(limit, drawn)
+
+
+def unsupported(move: Limit | Security) -> str | None:
+    return "no_reason" if not move.reason.strip() else "no_evidence" if not move.evidence else None
+
+
+def harsh(new: int, old: Borrower) -> bool:
+    """Below what is drawn, and more than 3% under the old limit (the desk's handbook, as the brief quotes it)."""
+    return new < old.drawn and new * 100 < old.limit * 97
+
+
+def check_limits(desk: Desk, moves: list[Limit], policy: Policy = Policy()) -> tuple[list[Limit], list[Refusal]]:
+    """The moves that may be made, reductions first because they free funds, and those refused with why."""
+    allowed, refused = [], []
+    now = {name: b.limit for name, b in desk.borrowers.items()}
+    seen: set[str] = set()
+    for move in sorted(moves, key=lambda m: m.limit > now.get(m.borrower, 0)):
+        why = _refusal(desk, now, move, policy, seen)
+        if why:
+            refused.append((move, why))
+        else:
+            now[move.borrower] = move.limit
+            allowed.append(move)
+        seen.add(move.borrower)
+    return allowed, refused
+
+
+def _refusal(desk: Desk, now: dict[str, int], move: Limit, policy: Policy, seen: set[str]) -> str | None:
+    old = desk.borrowers.get(move.borrower)
+    if old is None:
+        return "unknown_borrower"
+    if move.borrower in seen:
+        return "second_move_this_week"
+    if type(move.limit) is not int or move.limit < 0:
+        return "not_an_amount"
+    if why := unsupported(move):
+        return why
+    if harsh(move.limit, old) and not move.challenged:
+        return "harsh_step_not_challenged"
+    if move.limit * 100 > old.limit * (100 + policy.max_increase_pct):
+        return "increase_too_large"
+    if exposure(move.limit, old.drawn) <= exposure(old.limit, old.drawn):
+        return None  # takes no more of the funds, so it is allowed even when the desk is already over
+    used = {name: exposure(now[name], b.drawn) for name, b in desk.borrowers.items()}
+    used[move.borrower] = exposure(move.limit, old.drawn)
+    if sum(used.values()) > desk.funds:
+        return "over_funds"
+    if desk.cap is None:
+        return "central_bank_limit_unknown"
+    together = [n for n, b in desk.borrowers.items() if n == move.borrower or old.group and b.group == old.group]
+    return "over_central_bank_limit" if sum(used[n] for n in together) > desk.cap else None
+
+
+def check_security(desk: Desk, moves: list[Security]) -> tuple[list[Security], list[Refusal]]:
+    allowed, refused = [], []
+    for move in moves:
+        why = "unknown_borrower" if move.borrower not in desk.borrowers else unsupported(move)
+        refused.append((move, why)) if why else allowed.append(move)
+    return allowed, refused
+
+
+def check_visits(desk: Desk, borrowers: list[str], policy: Policy = Policy()) -> tuple[list[str], list[Refusal]]:
+    allowed, refused = [], []
+    for name in borrowers:
+        if name not in desk.borrowers or name in allowed:
+            refused.append((name, "unknown_borrower" if name not in desk.borrowers else "already_visiting"))
+        elif len(allowed) >= policy.visits_per_week:
+            refused.append((name, "no_visit_left"))
+        else:
+            allowed.append(name)
+    return allowed, refused
+
+
+def check_outlook(desk: Desk, chances: dict[str, int]) -> tuple[dict[str, int], list[Refusal]]:
+    """Chances in percent. A borrower with none is reported, so that it is not left out unnoticed."""
+    allowed = {n: c for n, c in chances.items() if n in desk.borrowers and type(c) is int and 0 <= c <= 100}
+    refused: list[Refusal] = [(n, "not_a_percentage_or_unknown_borrower") for n in chances if n not in allowed]
+    refused += [(n, "no_chance_given") for n in desk.borrowers if n not in chances]
+    return allowed, refused
