@@ -24,6 +24,9 @@ def decisions(memory: Memory) -> list[dict[str, Any]]:
     rows: dict[tuple[int, str, str], dict[str, Any]] = {}
     for r in memory.journal():
         kind, _, tool = r["tool"].partition(":")
+        if kind == "warning":
+            rows[r["week"], kind, r["args"]["borrower"]] = {
+                "week": r["week"], "tool": kind, "borrower": r["args"]["borrower"], "outcome": "raised", "why": r["body"]}
         if kind == "decision":
             rows[r["week"], tool, r["args"]["borrower"]] = {"week": r["week"], "tool": tool, **r["body"]}
         elif kind == "refused":

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from pathlib import Path
 from typing import Any, Callable
 
@@ -12,6 +13,21 @@ from .llm import Model, ModelError, SpendLimit
 logger = logging.getLogger("desk.agents")
 PROMPTS = Path(__file__).parent / "prompts"
 TIER = "judge"
+
+
+RECORDS = ("statement", "file", "visit", "handbook", "closedfiles", "market", "desk")
+
+
+def cites_read(evidence: Any, read: set[str]) -> bool:
+    """Every item names a record, and only records that were read. It does not show that the record says so."""
+    if not isinstance(evidence, list) or not evidence:
+        return False
+    for item in evidence:
+        text = re.sub(r"closed[ -]files?", "closedfiles", str(item).lower())
+        named = {r for r in RECORDS if re.search(rf"\b{r}\b", text)}
+        if not named or not named <= read:
+            return False
+    return True
 
 
 def shorten(value: Any, chars: int) -> str:
@@ -51,8 +67,9 @@ def analyse(model: Model, borrower: str, file: Any, statement: Any, visit: Any, 
     text = prompt({"Borrower": (borrower, 10), "File": (file, 5000), "Account statement": (statement, 8000),
                    "Officer's visit": (visit, 1500), "What we judged before": (record, 1500),
                    "Handbook": (handbook, 4000), "Lessons": (lessons, 1500)})
+    given = {name for name, value in (("file", file), ("statement", statement), ("visit", visit), ("handbook", handbook)) if value}
     return ask(model, "analyst", text, lambda a: type(a.get("chance_of_stopping")) is int and 0 <= a["chance_of_stopping"] <= 100
-               and isinstance(a.get("evidence"), list) and bool(a["evidence"]))
+               and cites_read(a.get("evidence"), given))
 
 
 def allocate(model: Model, desk: Any, judgements: dict[str, Any], market: Any, lessons: str) -> dict[str, Any] | None:

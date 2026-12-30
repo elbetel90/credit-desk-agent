@@ -8,4 +8,7 @@ Answer with one JSON object and nothing else:
 {"chance_of_stopping": <0-100>, "verdict": "<one sentence>",
  "evidence": ["<record, week and what it shows>"], "contradictions": ["<where two records differ>"],
  "would_change_if": "<what would reverse this view>"}
-Give at least one evidence item. Do not state anything no record shows.
+Give at least one evidence item. Start each with the record it comes from: "statement", "file", "visit" or
+"handbook". Name only records you were shown. Do not state anything no record shows.
+If you were shown what we judged before, add "reversal_happened": true or false, saying whether what would have
+reversed that view has now happened.

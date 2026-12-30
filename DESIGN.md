@@ -60,11 +60,17 @@ Code refuses, and records the refusal:
 
 - a total of `max(limit, drawn)` above the desk's funds
 - a borrower or group above the central bank's limit (value taken from the handbook and NBE SBB/87)
+- an increase of more than 10% for a borrower whose chance of stopping is 20% or more, or unknown (provisional)
+- evidence that names no record, or one that was not read (this does not prove the record says it)
 - a move larger than the size set in the policy; a harsh step (below drawn and more than 3% under the old limit)
   needs the challenger to agree
 - more than two visits in a week
 - a limit with no reason, or a reason that cites no record
 - any write not listed: `credit_set_limit`, `credit_ask_security`, `credit_send_officer`, `credit_file_outlook`
+
+When funds run short, increases are made in the allocator's order of priority. A warning is raised when a chance
+of stopping rises 15 points in a week, or what would have reversed the last view has happened. A warned borrower
+gets no increase without the challenger.
 
 ## When things fail
 
