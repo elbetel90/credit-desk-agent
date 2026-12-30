@@ -9,4 +9,8 @@ Answer with one JSON object and nothing else:
 {"limits": [{"borrower": "B01", "limit": <whole number>, "reason": "<one sentence>", "evidence": ["<record>"]}],
  "security": [{"borrower": "B01", "reason": "<one sentence>", "evidence": ["<record>"]}],
  "visits": ["B01"]}
-List only what should change. At most two visits. Every limit and security item needs evidence from the judgements.
+List only what should change. List increases in order of priority, the most deserving first: when the funds run
+out, the later ones are not made. Prefer the borrower less likely to stop and the one more others depend on. A
+borrower with a warning needs a clear reason to get more. For one you are unsure of, raise in a small step and
+wait for the next statement. Each evidence item names its record, such as "statement" or "visit".
+At most two visits. Every limit and security item needs evidence from the judgements.

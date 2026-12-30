@@ -7,7 +7,7 @@ DESK = Desk(funds=10_000, cap=5_000, borrowers={
 
 
 def move(borrower, limit, **changes):
-    return Limit(borrower, limit, **{"reason": "sales are steady", "evidence": ("statement B01 week 3",), **changes})
+    return Limit(borrower, limit, **{"reason": "sales are steady", "evidence": ("statement B01 week 3",), "chance": 5, **changes})
 
 
 def why(*moves, desk=DESK):
@@ -59,3 +59,16 @@ def test_two_visits_a_week():
 def test_an_outlook_names_every_borrower():
     allowed, refused = check_outlook(DESK, {"B01": 10, "B02": 101})
     assert allowed == {"B01": 10} and ("B03", "no_chance_given") in refused
+
+
+def test_an_unsure_borrower_gets_only_a_small_step():
+    assert why(move("B02", 4_800, chance=20)) == ["step_too_large_while_unsure"]
+    assert why(move("B02", 4_800, chance=None)) == ["step_too_large_while_unsure"]
+    assert why(move("B02", 4_400, chance=20)) == []
+
+
+def test_the_first_increase_listed_gets_the_last_of_the_funds():
+    desk = Desk(funds=8_500, cap=8_000, borrowers={"B01": Borrower(4_000, 0), "B02": Borrower(4_000, 0)})
+    first, second = move("B02", 4_400), move("B01", 4_400)
+    assert [m.borrower for m in check_limits(desk, [first, second])[0]] == ["B02"]
+    assert [m.borrower for m in check_limits(desk, [second, first])[0]] == ["B01"]

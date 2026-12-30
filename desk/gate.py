@@ -26,7 +26,9 @@ class Desk:
 
 @dataclass(frozen=True)
 class Policy:
-    max_increase_pct: int = 25  # provisional, until CREDIT_POLICY.md is written
+    max_increase_pct: int = 25  # these three are provisional, until CREDIT_POLICY.md is written
+    unsure_chance: int = 20  # a chance of stopping from here up, or none at all, makes a borrower unsure
+    unsure_increase_pct: int = 10
     visits_per_week: int = 2
 
 
@@ -37,6 +39,7 @@ class Limit:
     reason: str
     evidence: tuple[str, ...]  # the records the reason rests on
     challenged: bool = False  # the challenger agreed
+    chance: int | None = None  # this week's chance of stopping
 
 
 @dataclass(frozen=True)
@@ -64,7 +67,11 @@ def harsh(new: int, old: Borrower) -> bool:
 
 
 def check_limits(desk: Desk, moves: list[Limit], policy: Policy = Policy()) -> tuple[list[Limit], list[Refusal]]:
-    """The moves that may be made, reductions first because they free funds, and those refused with why."""
+    """The moves that may be made, and those refused with why.
+
+    Reductions come first because they free funds. Increases keep the order given, which is their
+    priority: when the funds run out, the later ones are refused.
+    """
     allowed, refused = [], []
     now = {name: b.limit for name, b in desk.borrowers.items()}
     seen: set[str] = set()
@@ -93,6 +100,9 @@ def _refusal(desk: Desk, now: dict[str, int], move: Limit, policy: Policy, seen:
         return "harsh_step_not_challenged"
     if move.limit * 100 > old.limit * (100 + policy.max_increase_pct):
         return "increase_too_large"
+    unsure = move.chance is None or move.chance >= policy.unsure_chance
+    if unsure and move.limit * 100 > old.limit * (100 + policy.unsure_increase_pct):
+        return "step_too_large_while_unsure"
     if exposure(move.limit, old.drawn) <= exposure(old.limit, old.drawn):
         return None  # takes no more of the funds, so it is allowed even when the desk is already over
     used = {name: exposure(now[name], b.drawn) for name, b in desk.borrowers.items()}
