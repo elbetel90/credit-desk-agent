@@ -1,0 +1,16 @@
+# Secrets and local state
+.env
+*.key
+*.sqlite*
+*.log
+.local/
+
+# Sim Hours interim package, including the sealed answer keys
+interim/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/

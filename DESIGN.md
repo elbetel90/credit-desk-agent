@@ -1,0 +1,84 @@
+# Credit desk: design
+
+Status: proposed, not yet built. Sizes are budgets, to be replaced with measured figures from runs.
+
+## Rule of the design
+
+Agents judge. Code reads, checks and acts. No model holds a tool that changes the desk.
+
+## Flow of one week
+
+```
+tick -> controller: store it, skip if already worked
+     -> reader (code): desk, files, statements, pages -> figures per borrower
+     -> analysts (10, in parallel): one judgement per borrower
+     -> allocator: proposed limits, security, visits
+     -> officer visits (code sends them) -> analyst again for visited borrowers
+     -> challenger: large or risky moves only
+     -> gate (code): funds, single-borrower/group limit, move size
+     -> actor (code): writes to the desk, files the outlook when due
+     -> memory: what was read, judged, decided, filed
+```
+
+## Agents
+
+| Agent | Job | Tools | Model |
+|---|---|---|---|
+| Analyst, one call per borrower | Is the money moving? Can it repay? Chance it stops trading; what would change that view | none | Sonnet 5.6 |
+| Allocator, one call | Divide the funds: limits, security, visits, outlooks | none | Sonnet 5.6 |
+| Challenger, only when triggered | Find evidence against a move; spot lending that only keeps a failing business alive | none | Sonnet 5.6 |
+
+## Context
+
+| Agent | Enters | Source | Budget (tokens) | Kept out |
+|---|---|---|---|---|
+| Analyst | Borrower file; figures computed from its statement; raw last 6 weeks; its visit notes; its memory record; handbook rules that apply; lessons | file, statement, officer, memory | 5,000 | Other borrowers, funds, its requested amount where possible |
+| Allocator | Ten judgements; trade and group links; funds, limits, drawn; market summary; last week's decisions; requests | analysts, desk, market page | 7,000 | Raw statements and files |
+| Challenger | The proposed move, its judgement, that borrower's figures, matching closed cases | allocator, statement, closed files | 4,000 | The allocator's reasoning, so it judges afresh |
+
+Each analyst returns a fixed shape: `verdict, chance_of_stopping, evidence[] (record and week), contradictions[],
+would_change_if, confidence`. A claim with no record behind it is rejected by code.
+
+## What code computes
+
+Weekly inflows and their trend, outflows, use of the limit, missed or late payments, payers and how much depends on each,
+money that goes round between borrowers, and new borrowing used to repay old. Models receive figures, not sums to do.
+
+## Memory
+
+| Kept | Scope | Holds |
+|---|---|---|
+| Borrower record | one quarter | judgement, evidence, outlook, visits, what would reverse it |
+| Desk journal | one quarter | every read, decision, reason and write, with the week |
+| Lessons | across quarters | rules that held on more than one quarter; added by a person after reading a result |
+
+A week's context carries the borrower record, never the journal.
+
+## What an agent may not do
+
+Code refuses, and records the refusal:
+
+- a total of `max(limit, drawn)` above the desk's funds
+- a borrower or group above the central bank's limit (value taken from the handbook and NBE SBB/87)
+- a move larger than the size set in the policy; a harsh step (below drawn and more than 3% under the old limit)
+  needs the challenger to agree
+- more than two visits in a week
+- a limit with no reason, or a reason that cites no record
+- any write not listed: `credit_set_limit`, `credit_ask_security`, `credit_send_officer`, `credit_file_outlook`
+
+## When things fail
+
+| Fault | Response |
+|---|---|
+| Tick arrives twice | Keyed by run and event id; worked once |
+| Restart mid-week | Each write has a key (run, week, tool, borrower); the desk is read before it is sent again |
+| Model fails or answers badly | One retry, then that limit is left unchanged; an outlook is still filed from the last judgement |
+| `stop` | No further calls or writes |
+
+## Why more than one agent
+
+| Part | Reason | Proof required in runs/ |
+|---|---|---|
+| Analyst per borrower | One borrower's story cannot colour another's; contexts stay small | A decision that follows from a statement figure |
+| Allocator | Only place that sees scarce funds and links between borrowers | A limit cut to fund another, or because of a chain |
+| Challenger | The allocator is not checked by the one who proposed | A move it changed. If none after two runs, remove it |
