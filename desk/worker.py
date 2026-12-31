@@ -1,6 +1,6 @@
 """python -m desk.worker: work the ticks that the front door has stored, one at a time.
 
-The week number is the one the tick names, or else the tick's place among its run's events. Without a model key or budget the desk is read and saved, and nothing is changed.
+The week number is the one the tick names, or else the tick's place among its run's events. Without a model key or budget the desk is read and saved, and every limit is set again as it stands.
 """
 
 from __future__ import annotations
@@ -108,7 +108,7 @@ def main() -> int:
     try:
         model: llm.Model = llm.connect(live=True)
     except llm.NoKey as e:
-        logger.warning("%s: the desk will be read and nothing changed", e)
+        logger.warning("%s: no agent will run, and every limit stays as it is", e)
         model = NoModel()
     worker = Worker(Store(LOCAL / "front-door.sqlite"), model)
     for s in (signal.SIGINT, signal.SIGTERM):

@@ -10,7 +10,7 @@ from desk.actor import Actor
 from desk.llm import Answer, SpendLimit
 from desk.memory import Memory
 from desk.reader import Reader
-from desk.week import Shapes, run_week
+from desk.week import Shapes, desk_figures, run_week
 
 SHAPES = Shapes(
     figures=lambda body: gate.Desk(funds=10_000, cap=8_000, borrowers={
@@ -121,3 +121,18 @@ def test_each_agent_asks_the_model_set_for_it():
     agents.challenge(model, "B01", 1, 2, None, "s", None)
     assert model.tier == "judge"
     assert set(agents.TIERS.values()) <= set(settings()["tiers"])
+
+
+def page(**over):
+    line = {"id": "B01", "limit": 1000, "drawn": 900, "group": "", "status": "trading", "security": "none"}
+    return {"funds": 5000, "one_borrower_or_group_limit": 2000, "borrowers": [line | over]}
+
+
+def test_the_desk_page_is_read_and_a_gap_in_it_moves_nothing():
+    desk = desk_figures(page(group="Family", status="stopped trading"))
+    assert (desk.funds, desk.cap, desk.borrowers["B01"].group, desk.borrowers["B01"].stopped) == (5000, 2000, "Family", True)
+    assert desk_figures(page(drawn=None)) is None and desk_figures({"borrowers": []}) is None
+
+
+def test_the_outlook_is_filed_in_the_desks_shape():
+    assert Shapes().outlook_args({"B01": 10}) == {"chances": {"B01": 10}}

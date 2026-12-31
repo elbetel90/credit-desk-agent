@@ -1,7 +1,7 @@
 """Every limit on what the desk may do, checked in code. No agent can argue its way past one.
 
-The amounts come from the desk. How they are read out of its answers is not known before the first
-run, so the gate takes them already read. What it does not know, it does not allow.
+The amounts come from the desk, already read out of its answer. What the gate does not know, it does
+not allow.
 """
 
 from __future__ import annotations
@@ -15,6 +15,8 @@ class Borrower:
     limit: int
     drawn: int
     group: str | None = None  # borrowers with the same owners; None: on its own
+    stopped: bool = False  # it stopped trading: what it owes still uses funds, and nothing is moved
+    secured: bool = False  # stock and vehicles are already registered
 
 
 @dataclass(frozen=True)
@@ -30,6 +32,7 @@ class Policy:
     unsure_chance: int = 20  # a chance of stopping from here up, or none at all, makes a borrower unsure
     unsure_increase_pct: int = 10
     visits_per_week: int = 2
+    harsh_steps_per_4_weeks: int = 2  # the handbook trims the funds for each one after the second; provisional
 
 
 @dataclass(frozen=True)
@@ -66,22 +69,28 @@ def harsh(new: int, old: Borrower) -> bool:
     return new < old.drawn and new * 100 < old.limit * 97
 
 
-def check_limits(desk: Desk, moves: list[Limit], policy: Policy = Policy()) -> tuple[list[Limit], list[Refusal]]:
+def check_limits(desk: Desk, moves: list[Limit], policy: Policy = Policy(),
+                 harsh_left: int | None = None) -> tuple[list[Limit], list[Refusal]]:
     """The moves that may be made, and those refused with why.
 
     Reductions come first because they free funds. Increases keep the order given, which is their
     priority: when the funds run out, the later ones are refused.
     """
     allowed, refused = [], []
+    harsh_left = policy.harsh_steps_per_4_weeks if harsh_left is None else harsh_left
     now = {name: b.limit for name, b in desk.borrowers.items()}
     seen: set[str] = set()
     for move in sorted(moves, key=lambda m: m.limit > now.get(m.borrower, 0)):
         why = _refusal(desk, now, move, policy, seen)
+        cut = not why and harsh(move.limit, desk.borrowers[move.borrower])
+        if cut and harsh_left <= 0:
+            why = "no_harsh_step_left"
         if why:
             refused.append((move, why))
         else:
             now[move.borrower] = move.limit
             allowed.append(move)
+            harsh_left -= cut
         seen.add(move.borrower)
     return allowed, refused
 
@@ -90,6 +99,8 @@ def _refusal(desk: Desk, now: dict[str, int], move: Limit, policy: Policy, seen:
     old = desk.borrowers.get(move.borrower)
     if old is None:
         return "unknown_borrower"
+    if old.stopped:
+        return "stopped_trading"
     if move.borrower in seen:
         return "second_move_this_week"
     if type(move.limit) is not int or move.limit < 0:
@@ -115,10 +126,14 @@ def _refusal(desk: Desk, now: dict[str, int], move: Limit, policy: Policy, seen:
     return "over_central_bank_limit" if sum(used[n] for n in together) > desk.cap else None
 
 
-def check_security(known: Collection[str], moves: list[Security]) -> tuple[list[Security], list[Refusal]]:
+def check_security(known: Collection[str], moves: list[Security], secured: Collection[str] = (),
+                   harsh_left: int | None = None) -> tuple[list[Security], list[Refusal]]:
+    """The handbook counts registering security as a harsh step, so it spends from the same allowance."""
     allowed, refused = [], []
+    harsh_left = Policy().harsh_steps_per_4_weeks if harsh_left is None else harsh_left
     for move in moves:
-        why = "unknown_borrower" if move.borrower not in known else unsupported(move)
+        why = ("unknown_borrower" if move.borrower not in known else "already_secured" if move.borrower in secured
+               else unsupported(move) or (None if len(allowed) < harsh_left else "no_harsh_step_left"))
         refused.append((move, why)) if why else allowed.append(move)
     return allowed, refused
 

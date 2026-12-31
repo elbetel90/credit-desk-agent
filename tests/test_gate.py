@@ -72,3 +72,15 @@ def test_the_first_increase_listed_gets_the_last_of_the_funds():
     first, second = move("B02", 4_400), move("B01", 4_400)
     assert [m.borrower for m in check_limits(desk, [first, second])[0]] == ["B02"]
     assert [m.borrower for m in check_limits(desk, [second, first])[0]] == ["B01"]
+
+
+def test_only_two_harsh_steps_are_taken():
+    desk = Desk(funds=10_000, cap=5_000, borrowers={n: Borrower(limit=1_000, drawn=900) for n in ("B01", "B02", "B03")})
+    cuts = [move(n, 800, challenged=True) for n in ("B01", "B02", "B03")]
+    assert why(*cuts, desk=desk) == ["no_harsh_step_left"]
+    assert [w for _, w in check_security(desk.borrowers, [Security("B01", "late", ("desk",))], harsh_left=0)[1]] == ["no_harsh_step_left"]
+
+
+def test_a_stopped_borrower_is_not_moved_but_still_uses_funds():
+    desk = Desk(funds=5_000, cap=5_000, borrowers={"B01": Borrower(1_000, 4_000, stopped=True), "B02": Borrower(1_000, 500)})
+    assert why(move("B01", 900), move("B02", 1_100), desk=desk) == ["stopped_trading", "over_funds"]
