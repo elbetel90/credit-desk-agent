@@ -14,6 +14,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
+from .actor import OUTLOOK, VISIT
 from .memory import Memory
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,6 +33,12 @@ def decisions(memory: Memory) -> list[dict[str, Any]]:
         elif kind == "refused":
             rows[r["week"], r["tool"], r["args"]["move"]] = {
                 "week": r["week"], "tool": tool, "move": r["args"]["move"], "outcome": "refused", "why": r["body"]}
+    # Visits and outlooks have no decision entry: take what we sent, never what the desk answered.
+    with closing(memory.open()) as db:
+        sent = db.execute("SELECT week, tool, borrower, args, state FROM writes WHERE tool IN (?, ?)", (VISIT, OUTLOOK)).fetchall()
+    for r in sent:
+        what = {"borrower": r["borrower"]} if r["tool"] == VISIT else {"filed": json.loads(r["args"])}
+        rows[r["week"], r["tool"], r["borrower"]] = {"week": r["week"], "tool": r["tool"], **what, "outcome": r["state"]}
     return sorted(rows.values(), key=lambda row: (row["week"], row["tool"]))
 
 
@@ -42,7 +49,7 @@ def judgements(memory: Memory) -> list[dict[str, Any]]:
 
 
 def line(row: dict[str, Any]) -> str:
-    what = row.get("borrower") or row.get("move")
+    what = row.get("borrower") or row.get("move") or json.dumps(row.get("filed"))
     if "limit" in row:
         what = f"{what} to {row['limit']}"
     why = row.get("why") or row.get("reason") or ""

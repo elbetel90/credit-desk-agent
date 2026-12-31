@@ -77,6 +77,7 @@ gets no increase without the challenger.
 | Fault | Response |
 |---|---|
 | Tick arrives twice | Keyed by run and event id; worked once |
+| Tick after week 13 | The desk is read and saved; no agent runs and nothing is written (week counted from ticks, to be confirmed) |
 | Restart mid-week | Each write has a key (run, week, tool, borrower); the desk is read before it is sent again |
 | Model fails or answers badly | One retry, then that limit is left unchanged; an outlook is still filed from the last judgement |
 | `stop` | No further calls or writes |
