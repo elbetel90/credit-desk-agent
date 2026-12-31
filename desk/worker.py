@@ -1,7 +1,6 @@
 """python -m desk.worker: work the ticks that the front door has stored, one at a time.
 
-The week number is the tick's place among its run's events: what a tick itself carries is not known
-before the first run. Without a model key or budget the desk is read and saved, and nothing is changed.
+The week number is the one the tick names, or else the tick's place among its run's events. Without a model key or budget the desk is read and saved, and nothing is changed.
 """
 
 from __future__ import annotations
@@ -19,7 +18,7 @@ from . import llm
 from .actor import Actor
 from .door.__main__ import LOCAL
 from .door.store import Store
-from .mcp import McpClient, McpError, Refused
+from .mcp import DeskClient, McpClient, McpError, Refused
 from .memory import Memory, lessons
 from .reader import Desk, Reader
 from .week import Shapes, run_week
@@ -35,12 +34,18 @@ class NoModel:
 
 
 def connect_desk(world: dict[str, Any]) -> McpClient:
-    return McpClient(world["mcp_url"], world.get("operator_token"))
+    return DeskClient(world["mcp_url"], world.get("app_token") or world.get("operator_token"))
 
 
 def folder(local: Path, run: str) -> Path:
     """A name from outside becomes a safe folder name, and two names never share one."""
     return local / "runs" / f"{re.sub(r'[^A-Za-z0-9-]+', '-', run)[:40]}-{hashlib.sha256(run.encode()).hexdigest()[:8]}"
+
+
+def week_of(tick: dict[str, Any]) -> int | None:
+    """The week the tick names. Without one, the caller counts ticks."""
+    week = (tick.get("payload") or {}).get("week")
+    return week if type(week) is int and week > 0 else None
 
 
 class Worker:
@@ -57,7 +62,7 @@ class Worker:
             return False
         run, seq = tick["session"], tick["seq"]
         try:
-            worked = self._week(run, self.store.ordinal(run, seq))
+            worked = self._week(run, week_of(tick) or self.store.ordinal(run, seq))
         except Refused as e:
             logger.error("the desk refused our token (%s); waiting for a new session", e)
             worked = False

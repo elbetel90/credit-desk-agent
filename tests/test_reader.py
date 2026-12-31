@@ -2,7 +2,7 @@ import pytest
 from fake_desk import FakeDesk
 
 from desk.memory import Memory
-from desk.reader import Reader
+from desk.reader import spans, Reader
 from desk.replay import Replay
 
 
@@ -51,3 +51,17 @@ def test_the_latest_record_of_a_borrower_is_kept(memory):
     memory.keep("B01", 2, {"chance": 30})
     assert memory.record("B01") == {"week": 2, "chance": 30}
     assert memory.record("B02") is None
+
+
+def test_a_statement_is_asked_for_up_to_this_week(tmp_path):
+    class Weeks(FakeDesk):
+        def tools(self):
+            return [{"name": "credit_read_statement", "inputSchema": {"required": ["borrower", "from_week", "to_week"]}}]
+
+    desk = Weeks()
+    Reader(desk, Memory(tmp_path / "run.sqlite")).read_week(3)
+    assert [(a["from_week"], a["to_week"]) for t, a in desk.calls if t == "credit_read_statement" and a["borrower"] == "B01"] == [(-7, 0), (1, 3)]
+
+
+def test_no_statement_read_is_longer_than_eight_weeks():
+    assert [(s["from_week"], s["to_week"]) for s in spans(13)] == [(-7, 0), (1, 8), (9, 13)]

@@ -2,8 +2,9 @@ from fake_desk import FakeDesk
 
 from desk.door.store import Store
 from desk.door.tools import deliver, start_session, stop
+from desk.mcp import unwrap
 from desk.memory import Memory
-from desk.worker import TRIES, NoModel, Worker, folder
+from desk.worker import TRIES, NoModel, Worker, connect_desk, folder, week_of
 
 
 def setup(tmp_path, desk):
@@ -46,3 +47,19 @@ def test_a_stopped_run_is_not_worked(tmp_path):
     with store.transaction() as db:
         stop(db, {"run_id": "r1"})
     assert not worker.step() and not desk.calls
+
+
+def test_the_desk_is_called_with_the_runs_token():
+    client = connect_desk({"mcp_url": "https://example.test/mcp", "app_token": "t0ken"})
+    assert client._http.headers["Authorization"] == "Bearer t0ken"
+
+
+def test_the_week_is_the_one_the_tick_names():
+    assert week_of({"payload": {"week": 7}}) == 7 and week_of({"payload": {}}) is None
+
+
+def test_an_error_inside_the_desks_wrapping_is_an_error():
+    closed = {"ok": True, "data": {"status": "error", "response": {"error": "desk_not_open"}}, "error": None}
+    assert unwrap(closed, False) == ({"error": "desk_not_open"}, True)
+    opened = {"ok": True, "data": {"status": "ok", "response": {"ok": True}}, "error": None}
+    assert unwrap(opened, False) == ({"ok": True}, False)
