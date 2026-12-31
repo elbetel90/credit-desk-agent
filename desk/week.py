@@ -18,6 +18,7 @@ from .memory import Memory
 from .reader import Reader, Week
 
 OUTLOOK_WEEKS = (2, 6, 10)
+LAST_WEEK = 13  # a tick after it says the book has been valued
 RISKY_INCREASE_PCT, WEAK_CHANCE = 10, 30
 JUMP = 15  # provisional: points of chance gained in a week that raise a warning
 
@@ -32,6 +33,8 @@ def run_week(number: int, reader: Reader, actor: Actor, memory: Memory, model: M
              policy: gate.Policy = gate.Policy(), lessons: str = "") -> bool:
     """False when the desk could not be read, so that the week is tried again."""
     reader.open()
+    if number > LAST_WEEK:  # only to record who stopped trading; there is nothing left to decide
+        return reader.call(number, "credit_read_desk")[1]
     week = reader.read_week(number)
     if "desk" in week.missing:
         return False

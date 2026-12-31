@@ -59,6 +59,13 @@ def test_a_quarter_runs_and_files_the_outlook_three_times(quarter):
     assert len(written(desk, "credit_open_desk")) == 1
 
 
+def test_the_tick_after_the_quarter_only_reads_the_desk(quarter):
+    model = Script({"limits": [limit("B01", 1_050)]})
+    desk, memory = quarter(model, weeks=(14,))
+    assert [t for t, _ in desk.calls] == ["credit_open_desk", "credit_read_desk"] and not model.seen
+    assert any(r["tool"] == "credit_read_desk" and r["week"] == 14 for r in memory.journal())
+
+
 def test_an_analyst_sees_one_borrower_only(quarter):
     model = Script({})
     quarter(model)
