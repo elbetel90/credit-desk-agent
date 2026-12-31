@@ -24,9 +24,9 @@ tick -> controller: store it, skip if already worked
 
 | Agent | Job | Tools | Model |
 |---|---|---|---|
-| Analyst, one call per borrower | Is the money moving? Can it repay? Chance it stops trading; what would change that view | none | Sonnet 5.6 |
-| Allocator, one call | Divide the funds: limits, security, visits, outlooks | none | Sonnet 5.6 |
-| Challenger, only when triggered | Find evidence against a move; spot lending that only keeps a failing business alive | none | Sonnet 5.6 |
+| Analyst, one call per borrower | Is the money moving? Can it repay? Chance it stops trading; what would change that view | none | Haiku 5.5 |
+| Allocator, one call | Divide the funds: limits, security, visits, outlooks | none | GLM 5.4 |
+| Challenger, only when triggered | Find evidence against a move; spot lending that only keeps a failing business alive | none | GLM 5.4 |
 
 ## Context
 

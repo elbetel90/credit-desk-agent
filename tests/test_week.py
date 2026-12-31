@@ -104,3 +104,20 @@ def test_without_a_model_budget_every_limit_is_held(quarter):
 def test_while_the_figures_cannot_be_read_no_limit_is_changed(quarter):
     desk, _ = quarter(Script({"limits": [limit("B01", 1_050)], "visits": ["B01"]}), shapes=Shapes())
     assert not written(desk, "credit_set_limit") and len(written(desk, "credit_send_officer")) == 1
+
+
+def test_each_agent_asks_the_model_set_for_it():
+    from desk import agents
+    from desk.llm import settings
+
+    class Note(Script):
+        def complete(self, **call):
+            self.tier = call["tier"]
+            return super().complete(**call)
+
+    model = Note({})
+    agents.analyse(model, "B01", None, "s", None, None, None, "")
+    assert model.tier == "analyst"
+    agents.challenge(model, "B01", 1, 2, None, "s", None)
+    assert model.tier == "judge"
+    assert set(agents.TIERS.values()) <= set(settings()["tiers"])
