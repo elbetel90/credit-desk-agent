@@ -1,6 +1,6 @@
 # Credit desk: design
 
-Status: built and tested against an invented desk; not yet run on the platform. Sizes are budgets, to be replaced with measured figures from runs.
+Status: tested against an invented desk and one practice run with no model; the agents have not yet run on a real model. Sizes are budgets, to be replaced with measured figures from runs.
 
 ## Rule of the design
 
@@ -65,6 +65,8 @@ Code refuses, and records the refusal:
 - a move larger than the size set in the policy; a harsh step (below drawn and more than 3% under the old limit)
   needs the challenger to agree
 - more than two visits in a week
+- more than two harsh steps in four weeks, counting security (provisional; more would cut the desk's funds)
+- a move on a borrower that stopped trading; security that is already registered
 - a limit with no reason, or a reason that cites no record
 - any write not listed: `credit_set_limit`, `credit_ask_security`, `credit_send_officer`, `credit_file_outlook`
 

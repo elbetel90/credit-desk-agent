@@ -1,8 +1,8 @@
 """One week on the desk, start to end: read, judge, divide, challenge, check, write, remember.
 
-How the desk's answers are laid out is not known before the first run. Two functions carry that knowledge:
-`figures` reads funds, limits and drawn amounts, and `outlook_args` shapes the outlook. While `figures`
-returns None, the week is read and judged, and no limit or security is changed.
+Two functions carry what we know of the desk's answers: `figures` reads funds, limits and drawn amounts,
+and `outlook_args` shapes the outlook. While `figures` returns None, the week is read and judged, and no
+limit or security is changed.
 """
 
 from __future__ import annotations
@@ -23,10 +23,33 @@ RISKY_INCREASE_PCT, WEAK_CHANCE = 10, 30
 JUMP = 15  # provisional: points of chance gained in a week that raise a warning
 
 
+def desk_figures(body: Any) -> gate.Desk | None:
+    """The desk page as amounts for the gate. None when any of it is missing: a guess could move money."""
+    try:
+        borrowers = {b["id"]: gate.Borrower(limit=_amount(b["limit"]), drawn=_amount(b["drawn"]), group=b.get("group") or None,
+                                            stopped=b["status"] != "trading", secured=b["security"] != "none")
+                     for b in body["borrowers"]}
+        return gate.Desk(_amount(body["funds"]), borrowers, _amount(body["one_borrower_or_group_limit"])) if borrowers else None
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _amount(value: Any) -> int:
+    if type(value) is not int:
+        raise ValueError("not an amount")
+    return value
+
+
+def rows(body: Any) -> dict[str, Any]:
+    """The desk page's line for each borrower, as the desk wrote it."""
+    listed = body.get("borrowers") if isinstance(body, dict) else None
+    return {b["id"]: b for b in listed or [] if isinstance(b, dict) and "id" in b}
+
+
 @dataclass
 class Shapes:
-    figures: Callable[[Any], gate.Desk | None] = lambda body: None
-    outlook_args: Callable[[dict[str, int]], dict[str, Any] | None] = lambda chances: None
+    figures: Callable[[Any], gate.Desk | None] = desk_figures
+    outlook_args: Callable[[dict[str, int]], dict[str, Any] | None] = lambda chances: {"chances": chances}
 
 
 def run_week(number: int, reader: Reader, actor: Actor, memory: Memory, model: Model, shapes: Shapes,
@@ -39,17 +62,20 @@ def run_week(number: int, reader: Reader, actor: Actor, memory: Memory, model: M
     if "desk" in week.missing:
         return False
     desk = shapes.figures(week.desk)
-    judgements = _judge(week, list(week.files | week.statements), memory, model, lessons, {})
-    plan = _allocate(week, judgements, model, lessons)
-    known = set(week.files) | set(week.statements) | set(desk.borrowers if desk else ())
+    stopped = {n for n, b in desk.borrowers.items() if b.stopped} if desk else set()
+    left = policy.harsh_steps_per_4_weeks - _harsh_steps(memory, number)
+    judgements = _judge(week, list(set(week.files | week.statements) - stopped), memory, model, lessons, {})
+    plan = _allocate(week, judgements, model, lessons, left)
+    known = (set(week.files) | set(week.statements) | set(desk.borrowers if desk else ())) - stopped
     if plan.get("visits"):  # a visit or security uses no funds, so it needs only to know the borrower
         seen = _visit(number, known, plan["visits"], actor, memory, policy)
         if seen:
             judgements |= _judge(week, list(seen), memory, model, lessons, seen)
-            plan = _allocate(week, judgements, model, lessons)
-    _secure(week, known, plan, actor)
+            plan = _allocate(week, judgements, model, lessons, left)
+    _secure(week, known, desk, plan, actor, memory, left)
     if desk:
-        _set_limits(week, desk, plan, judgements, actor, model, policy)
+        left = policy.harsh_steps_per_4_weeks - _harsh_steps(memory, number)
+        _set_limits(week, desk, plan, judgements, actor, memory, model, policy, left)
     if number in OUTLOOK_WEEKS:
         _outlook(number, desk, judgements, actor, shapes)
     return True
@@ -60,7 +86,7 @@ def _judge(week: Week, names: list[str], memory: Memory, model: Model, lessons: 
     def one(name: str) -> tuple[str, Any]:
         before = memory.record(name)
         found = agents.analyse(model, name, week.files.get(name), week.statements.get(name), visits.get(name),
-                               before, week.pages.get("handbook"), lessons)
+                               before, week.pages.get("handbook"), lessons, rows(week.desk).get(name))
         if found:
             warnings = _warnings(before, found, week.number)
             found = {**found, "warning": "; ".join(warnings)} if warnings else found
@@ -86,10 +112,17 @@ def _warnings(before: dict[str, Any] | None, now: dict[str, Any], week: int) -> 
     return found
 
 
-def _allocate(week: Week, judgements: dict[str, Any], model: Model, lessons: str) -> dict[str, Any]:
+def _allocate(week: Week, judgements: dict[str, Any], model: Model, lessons: str, harsh_left: int) -> dict[str, Any]:
     if not judgements:
         return {}
-    return agents.allocate(model, week.desk, judgements, week.pages.get("market"), lessons) or {}
+    return agents.allocate(model, week.desk, judgements, week.pages.get("market"), lessons,
+                           week.pages.get("handbook"), max(harsh_left, 0)) or {}
+
+
+def _harsh_steps(memory: Memory, number: int) -> int:
+    """Harsh steps taken in the last four weeks, this one included."""
+    return len({(r["week"], r["args"]["tool"], r["args"]["borrower"]) for r in memory.journal()
+                if r["tool"] == "harsh" and r["week"] > number - 4})
 
 
 def _visit(number: int, known: set[str], wanted: list[str], actor: Actor, memory: Memory, policy: gate.Policy) -> dict[str, Any]:
@@ -103,11 +136,18 @@ def _visit(number: int, known: set[str], wanted: list[str], actor: Actor, memory
     return actor.made(number, VISIT)
 
 
-def _write(number: int, tool: str, move: gate.Limit | gate.Security, actor: Actor) -> None:
+def _write(number: int, tool: str, move: gate.Limit | gate.Security, actor: Actor) -> str:
     args = {"borrower": move.borrower, "reason": move.reason}
     if isinstance(move, gate.Limit):
         args["limit"] = move.limit
-    actor.decision(number, tool, asdict(move), actor.write(number, tool, args, move.borrower))
+    outcome = actor.write(number, tool, args, move.borrower)
+    actor.decision(number, tool, asdict(move), outcome)
+    return outcome
+
+
+def _took_harsh_step(memory: Memory, number: int, tool: str, borrower: str, outcome: str) -> None:
+    if outcome in ("done", "unsure"):  # an unsure one may have happened, so it counts
+        memory.note(number, "harsh", {"tool": tool, "borrower": borrower}, outcome)
 
 
 def _read(week: Week, borrower: str, actor: Actor) -> set[str]:
@@ -117,18 +157,22 @@ def _read(week: Week, borrower: str, actor: Actor) -> set[str]:
     return read
 
 
-def _secure(week: Week, known: set[str], plan: dict[str, Any], actor: Actor) -> None:
+def _secure(week: Week, known: set[str], desk: gate.Desk | None, plan: dict[str, Any], actor: Actor,
+            memory: Memory, harsh_left: int) -> None:
     number = week.number
     moves = [gate.Security(i["borrower"], i["reason"], tuple(map(str, i["evidence"]))) for i in plan.get("security", [])]
-    allowed, refused = gate.check_security(known, [m for m in moves if agents.cites_read(list(m.evidence), _read(week, m.borrower, actor))])
+    secured = {n for n, b in desk.borrowers.items() if b.secured} if desk else set()
+    cited = [m for m in moves if agents.cites_read(list(m.evidence), _read(week, m.borrower, actor))]
+    allowed, refused = gate.check_security(known, cited, secured, harsh_left)
     refused += [(m, "evidence_names_no_record_we_read") for m in moves if not agents.cites_read(list(m.evidence), _read(week, m.borrower, actor))]
     for move, why in refused:
         actor.refusal(number, SECURITY, asdict(move), why)
     for move in allowed:
-        _write(number, SECURITY, move, actor)
+        _took_harsh_step(memory, number, SECURITY, move.borrower, _write(number, SECURITY, move, actor))
 
 
-def _set_limits(week: Week, desk: gate.Desk, plan: dict[str, Any], judgements: dict[str, Any], actor: Actor, model: Model, policy: gate.Policy) -> None:
+def _set_limits(week: Week, desk: gate.Desk, plan: dict[str, Any], judgements: dict[str, Any], actor: Actor,
+                memory: Memory, model: Model, policy: gate.Policy, harsh_left: int) -> None:
     moves = []
     for item in plan.get("limits", []):
         name, new = item["borrower"], item["limit"]
@@ -150,22 +194,25 @@ def _set_limits(week: Week, desk: gate.Desk, plan: dict[str, Any], judgements: d
             actor.refusal(week.number, LIMIT, asdict(move), "evidence_names_no_record_we_read")
             continue
         moves.append(move)
-    allowed, refused = gate.check_limits(desk, moves, policy)
+    allowed, refused = gate.check_limits(desk, moves, policy, harsh_left)
     for move, why in refused:
         actor.refusal(week.number, LIMIT, asdict(move), why)
     # Every borrower gets a limit every week: where no move passed, the one in force is set again.
     moved = {move.borrower for move in allowed}
     for name, old in desk.borrowers.items():
-        if name not in moved:
+        if name not in moved and not old.stopped:
             verdict = judgements.get(name, {}).get("verdict") or "no judgement this week"
             allowed.append(gate.Limit(name, old.limit, f"Held: {verdict}", tuple(map(str, judgements.get(name, {}).get("evidence") or ["desk figures"]))))
     for move in allowed:
-        _write(week.number, LIMIT, move, actor)
+        outcome = _write(week.number, LIMIT, move, actor)
+        if gate.harsh(move.limit, desk.borrowers[move.borrower]):
+            _took_harsh_step(memory, week.number, LIMIT, move.borrower, outcome)
 
 
 def _outlook(number: int, desk: gate.Desk | None, judgements: dict[str, Any], actor: Actor, shapes: Shapes) -> None:
     chances = {name: j["chance_of_stopping"] for name, j in judgements.items()}
     if desk:
+        chances |= {name: 100 for name, b in desk.borrowers.items() if b.stopped}  # already known
         chances, refused = gate.check_outlook(desk, chances)
         for name, why in refused:
             actor.refusal(number, OUTLOOK, name, why)

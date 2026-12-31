@@ -63,17 +63,20 @@ def _cites(item: Any) -> bool:
         and isinstance(item.get("evidence"), list)
 
 
-def analyse(model: Model, borrower: str, file: Any, statement: Any, visit: Any, record: Any, handbook: Any, lessons: str) -> dict[str, Any] | None:
-    text = prompt({"Borrower": (borrower, 10), "File": (file, 5000), "Account statement": (statement, 8000),
+def analyse(model: Model, borrower: str, file: Any, statement: Any, visit: Any, record: Any, handbook: Any, lessons: str,
+            page: Any = None) -> dict[str, Any] | None:
+    text = prompt({"Borrower": (borrower, 10), "Desk page": (page, 600), "File": (file, 5000), "Account statement": (statement, 8000),
                    "Officer's visit": (visit, 1500), "What we judged before": (record, 1500),
                    "Handbook": (handbook, 4000), "Lessons": (lessons, 1500)})
-    given = {name for name, value in (("file", file), ("statement", statement), ("visit", visit), ("handbook", handbook)) if value}
+    given = {name for name, value in (("file", file), ("statement", statement), ("visit", visit), ("handbook", handbook), ("desk", page)) if value}
     return ask(model, "analyst", text, lambda a: type(a.get("chance_of_stopping")) is int and 0 <= a["chance_of_stopping"] <= 100
                and cites_read(a.get("evidence"), given))
 
 
-def allocate(model: Model, desk: Any, judgements: dict[str, Any], market: Any, lessons: str) -> dict[str, Any] | None:
-    text = prompt({"Desk": (desk, 3000), "Judgements": (judgements, 14000), "Market": (market, 3000), "Lessons": (lessons, 1500)})
+def allocate(model: Model, desk: Any, judgements: dict[str, Any], market: Any, lessons: str,
+             handbook: Any = None, harsh_left: int | None = None) -> dict[str, Any] | None:
+    text = prompt({"Desk": (desk, 3000), "Harsh steps left": (harsh_left, 10), "Judgements": (judgements, 14000),
+                   "Market": (market, 3000), "Handbook": (handbook, 3000), "Lessons": (lessons, 1500)})
     return ask(model, "allocator", text, lambda a: all(isinstance(a.get(k, []), list) for k in ("limits", "security", "visits"))
                and all(_cites(x) and type(x.get("limit")) is int for x in a.get("limits", []))
                and all(_cites(x) for x in a.get("security", []))
