@@ -16,12 +16,20 @@ from .mcp import McpError
 from .memory import Memory
 
 PAGES = ("handbook", "closed-files", "market")
+STATEMENT_WEEKS = 8  # the most the desk gives in one read
 BORROWER = re.compile(r"\bB\d{2}\b")
 
 
 class Desk(Protocol):
     def tools(self) -> list[dict[str, Any]]: ...
     def ask(self, tool: str, arguments: dict[str, Any], timeout: float = 30) -> tuple[Any, bool]: ...
+
+
+def spans(week: int) -> list[dict[str, int]]:
+    """The statement reads of one week: the eight weeks before the quarter, then the quarter so far.
+    The desk gives at most eight weeks at once, and weeks from 1 on only on their own."""
+    quarter = [{"from_week": n, "to_week": min(n + STATEMENT_WEEKS - 1, week)} for n in range(1, week + 1, STATEMENT_WEEKS)]
+    return [{"from_week": 1 - STATEMENT_WEEKS, "to_week": 0}, *quarter]
 
 
 @dataclass
@@ -80,7 +88,12 @@ class Reader:
         week.desk = body
         for borrower in sorted(set(BORROWER.findall(json.dumps(body)))):
             for tool, into, name in (("credit_read_file", week.files, "file"), ("credit_read_statement", week.statements, "statement")):
-                answer, ok = self.call(number, tool, self.argument(tool, borrower, "borrower"))
+                args: dict[str, Any] = self.argument(tool, borrower, "borrower")
+                if "from_week" in self.schemas().get(tool, {}).get("required", []):
+                    answers = [self.call(number, tool, args | span) for span in spans(number)]
+                    answer, ok = [a for a, fine in answers if fine], all(fine for _, fine in answers)
+                else:
+                    answer, ok = self.call(number, tool, args)
                 if ok:
                     into[borrower] = answer
                 else:

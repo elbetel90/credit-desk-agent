@@ -131,3 +131,23 @@ class McpClient:
 
     def close(self) -> None:
         self._http.close()
+
+
+def unwrap(body: Any, wrong: bool) -> tuple[Any, bool]:
+    """The desk wraps each answer as {ok, data: {status, response}, error}. A refusal such as desk_not_open
+    arrives there with the call itself marked as fine, so it is read from the wrapping."""
+    if not isinstance(body, dict) or "ok" not in body or "data" not in body:
+        return body, wrong
+    data = body["data"]
+    if not body["ok"] or not isinstance(data, dict):
+        return body.get("error") or data, True
+    response = data.get("response")
+    failed = data.get("status") != "ok" or isinstance(response, dict) and response.get("ok") is False
+    return response, wrong or failed
+
+
+class DeskClient(McpClient):
+    """The run's desk tools: the same client, with the answers unwrapped."""
+
+    def ask(self, tool: str, arguments: dict[str, Any], timeout: float = 30) -> tuple[Any, bool]:
+        return unwrap(*super().ask(tool, arguments, timeout))
