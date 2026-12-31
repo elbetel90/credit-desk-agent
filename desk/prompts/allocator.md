@@ -15,5 +15,6 @@ drawn and more than 3% under the old one, or registering security; no more may b
 List only what should change. List increases in order of priority, the most deserving first: when the funds run
 out, the later ones are not made. Prefer the borrower less likely to stop and the one more others depend on. A
 borrower with a warning needs a clear reason to get more. For one you are unsure of, raise in a small step and
-wait for the next statement. Each evidence item names its record, such as "statement" or "visit".
+wait for the next statement. Start each evidence item with the record it rests on: "statement", "file", "visit", "desk", "market" or
+"handbook". A judgement is not a record: name the record that the judgement cites.
 At most two visits. Every limit and security item needs evidence from the judgements.
