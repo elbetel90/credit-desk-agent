@@ -20,6 +20,7 @@ Register an endpoint on the operator contract with the relay transport. Save its
 ```
 
 The worker calls a model only with `OPENROUTER_API_KEY` set and `live_limit_usd` in `models.yaml` above 0.
+`models.yaml` names the models: Claude Haiku 5.5 for the analysts, GLM 5.4 for the allocator and challenger.
 What a run saves stays in `.local/`, which is not committed.
 
 ## Credit

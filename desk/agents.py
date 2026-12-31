@@ -12,7 +12,7 @@ from .llm import Model, ModelError, SpendLimit
 
 logger = logging.getLogger("desk.agents")
 PROMPTS = Path(__file__).parent / "prompts"
-TIER = "judge"
+TIERS = {"analyst": "analyst", "allocator": "judge", "challenger": "judge"}  # which model in models.yaml answers
 
 
 RECORDS = ("statement", "file", "visit", "handbook", "closedfiles", "market", "desk")
@@ -45,7 +45,7 @@ def ask(model: Model, agent: str, text: str, valid: Callable[[dict[str, Any]], b
     system = (PROMPTS / f"{agent}.md").read_text()
     for _ in range(2):
         try:
-            answer = model.complete(tier=TIER, system=system, prompt=text).text
+            answer = model.complete(tier=TIERS[agent], system=system, prompt=text).text
             found = json.loads(answer[answer.index("{"):answer.rindex("}") + 1])
             if valid(found):
                 return found
