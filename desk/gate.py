@@ -6,7 +6,7 @@ not allow.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Collection
 
 
@@ -48,9 +48,10 @@ class Limit:
     challenged: bool = False  # the challenger agreed
     chance: int | None = None  # this week's chance of stopping
     lasting: bool = False  # this week's cause of trouble is a lasting one
-    proof: str = "none"  # proven, early, cover (a sound business, short for a time) or none
+    proof: str = "none"  # proven, early, cover (a sound business, short for a time), trial (a small first step that will show) or none
     needed: int | None = None  # the limit that covers what it has to draw before its money comes back
-    idle: bool = False  # room it does not need, taken to pay for another's raise
+    idle: bool = False  # room that the plan for the whole book takes back; never below what is drawn
+    planned: bool = False  # the plan for the whole book sets a limit at least as high
 
 
 @dataclass(frozen=True)
@@ -80,53 +81,11 @@ def harsh(new: int, old: Borrower) -> bool:
 def most(old: Borrower, move: Limit, policy: Policy = Policy()) -> int:
     """The highest limit that what is known supports this week. The size of a raise follows its proof."""
     base = max(exposure(old.limit, old.drawn), old.opening if move.proof != "none" else 0)  # room lent to others does not make the next step smaller
-    step = base * (100 + (policy.early_increase_pct if move.proof in ("early", "cover") else policy.small_step_pct)) // 100
+    step = base * (100 + (policy.early_increase_pct if move.proof in ("early", "cover", "trial") else policy.small_step_pct)) // 100
     if move.proof == "proven" and move.needed:
         step = max(step, min(move.needed, base * (100 + policy.proven_increase_pct) // 100))
-    back = old.opening if move.proof == "cover" or move.chance is not None and move.chance < policy.failing_chance else 0
+    back = old.opening if move.planned or move.proof == "cover" or move.chance is not None and move.chance < policy.failing_chance else 0
     return max(step, back)
-
-
-def fund(desk: Desk, moves: list[Limit], keep: dict[str, int], policy: Policy = Policy()) -> list[Limit]:
-    """Pays for raises with room that others do not need, the idlest first and no more than is short. `keep` holds
-    what each borrower must be left with, what it needed lately included; one that is not in it gives nothing. A raise that cannot be paid for
-    takes nothing from anyone, and the check after this refuses it. Last, while the desk is over its funds, idle room is taken to bring it back inside."""
-    limits = {n: b.limit for n, b in desk.borrowers.items()}
-    # Only a cut that will be allowed frees anything.
-    limits |= {m.borrower: m.limit for m in moves if m.borrower in limits and m.limit < limits[m.borrower]
-               and not _refusal(desk, limits, m, policy, set())}
-    raises = [m for m in moves if m.borrower in desk.borrowers and m.limit > desk.borrowers[m.borrower].limit]
-    raised = {m.borrower for m in raises}
-    used = sum(exposure(limits[n], b.drawn) for n, b in desk.borrowers.items())
-    spare = {n: limits[n] - max(keep[n], b.drawn, 1) for n, b in desk.borrowers.items() if n in keep and n not in raised and not b.stopped}
-    spare = {n: max(s, 0) for n, s in spare.items()}
-    taken: dict[str, int] = {}
-    for move in raises:
-        b = desk.borrowers[move.borrower]
-        short = used + exposure(move.limit, b.drawn) - exposure(b.limit, b.drawn) - desk.funds
-        missing = short - sum(spare.values())
-        if missing > 0:
-            # Half a lot buys nothing, but part of a cover or of a step still helps.
-            if move.proof not in ("early", "cover") or move.limit - missing <= exposure(b.limit, b.drawn):
-                continue
-            moves = [replace(m, limit=m.limit - missing) if m is move else m for m in moves]
-            move, short = replace(move, limit=move.limit - missing), short - missing
-        used += exposure(move.limit, b.drawn) - exposure(b.limit, b.drawn)
-        for name in sorted(spare, key=lambda n: -spare[n]):
-            take = min(short, spare[name])
-            if take > 0:
-                spare[name] -= take
-                taken[name] = taken.get(name, 0) + take
-                short -= take
-                used -= take
-    for name in sorted(spare, key=lambda n: -spare[n]):  # still over the funds: no raise can pass until the desk is back inside them
-        take = min(used - desk.funds, spare[name])
-        if take > 0:
-            taken[name] = taken.get(name, 0) + take
-            used -= take
-    freed = [Limit(n, limits[n] - t, f"Room it does not need, freed for the desk's funds. It keeps {limits[n] - t}.",
-                   ("computed: what it draws, has needed lately and has coming",), idle=True) for n, t in taken.items()]
-    return [m for m in moves if m.borrower not in taken] + freed
 
 
 def check_limits(desk: Desk, moves: list[Limit], policy: Policy = Policy(),
@@ -172,7 +131,9 @@ def _refusal(desk: Desk, now: dict[str, int], move: Limit, policy: Policy, seen:
     if move.limit > old.limit and move.limit > most(old, move, policy):
         return "increase_too_large_for_its_proof"
     if move.limit < old.limit:
-        # A borrower with nothing broken gives up only room it does not need, and only to pay for another's raise.
+        # A borrower with nothing broken gives up only room that it does not use.
+        if move.idle and move.limit < old.drawn:
+            return "idle_room_ends_at_what_is_drawn"
         if not move.idle and not (move.lasting and move.chance is not None and move.chance >= policy.failing_chance):
             return "cut_without_a_lasting_cause"
         if move.limit < old.need and not move.idle:  # for idle room the desk has looked further than the last weeks

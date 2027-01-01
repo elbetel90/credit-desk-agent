@@ -3,8 +3,9 @@ each beside the same quarter with nothing changed.
 
 One week's right answer does not show what it leads to. Here a borrower that is cut runs out sooner, its supplier loses
 a customer, and the book is valued 13 weeks after the last decision. The desk follows the published rules with its
-own figures, drawn anew for each book: none comes from desk/forecast.py. From the practice runs it takes only how long a borrower lasts
-that waits for a payer, and that a supplier outlives the loss of one customer, so that doing nothing is as good here as it was there. With a mood, a stand-in
+own figures, drawn anew for each book: none comes from desk/forecast.py. From the practice runs it takes how trouble behaves: a late payer
+catches up after about three months, one that is gone pays nobody, a supplier loses what its customers cannot pay and its costs stay, a
+customer leaves over a year, sums go round, lots are bought one a week. Each story has a true and a false version. With a mood, a stand-in
 answers for the agents and nothing is spent. "gloomy" calls every borrower that is short of money a lost one: the code has
 to keep that from doing harm. "fair" reads the cause rightly three times in four. "real" uses the real agents and the test budget.
 """
@@ -40,7 +41,7 @@ borrowers that stop trading, plus the worth of each one that still trades with u
 have sold at a profit is worth a third. Funds: an open limit uses its amount, or what is drawn where that is higher.
 What a stopped borrower owes stays used for twelve weeks. While the desk is over its funds no limit can be raised.
 A borrower short of money first keeps suppliers waiting, up to an eighth of its opening limit, then goes over its limit. After five weeks
-over it stops trading. Other bills are paid even when that takes it over. Goods sold as one lot are skipped when the lot does not fit.
+over it stops trading. Other bills are paid even when that takes it over. Crops for export are bought in whole lots: one that does not fit is skipped.
 Registering security, or a limit under what is drawn, is a harsh step. Interest is 0.35% a week."""
 
 
@@ -60,18 +61,29 @@ class Firm:
     pays_again: int = 0  # the week it does; 0: never
     drift: float = 0.0  # receipts lost each week of the quarter
     season: tuple[int, int, float] = (0, 0, 0.0)  # first week, weeks, and stock bought in each; sold six weeks later
-    lot: int = 0
-    lot_week: int = 0
+    lot: int = 0  # the size of each; one a week is bought when it fits
+    lots: int = 0
+    lot_week: int = 0  # the first
     paid_for: bool = False  # the buyer of the lot has paid a deposit
     broken: bool = False  # what it lost does not come back
+    leaves: str = ""  # a customer that has been leaving for a year
+    left: float = 0  # what it paid a year ago
+    new_trade: float = 0  # what it would spend on trade to replace it
+    real: bool = False  # and whether that trade exists
+    brings: float = 0.0
+    spent: list[tuple[int, float]] = field(default_factory=list)
+    circle: float = 0  # goes out to and comes back from one partner each week
+    elsewhere: str = ""  # an authority that pays it a little, every other week, as long as it pays anyone
     id: str = ""
     name: str = ""
     opening: int = 0
     waiting: float = 0
     over: int = 0
     stopped: int = 0
-    skipped: bool = False
-    bought: int = 0
+    skipped: int = 0
+    bought: list[int] = field(default_factory=list)
+    last_net: float = 0
+    unpaid: float = 0  # by borrowers who let it wait
     shunned: int = 0  # the last week in which the register costs it trade
     rows: dict[int, list[tuple[str, str, int]]] = field(default_factory=lambda: defaultdict(list))
 
@@ -91,37 +103,43 @@ class Quarter:
         self.by_id, self.by_name = {f.id: f for f in self.firms}, {f.name: f for f in self.firms}
         for week in range(OLDEST, 1):
             self._trade(week, past=True)
-        self.funds = round(sum(max(f.limit, f.drawn) for f in self.firms) * self.draw.uniform(0.97, 1.02))
+        self.funds = round(sum(max(f.limit, f.drawn) for f in self.firms) * self.draw.uniform(0.92, 0.98))  # it opens over its funds
 
     def _firms(self) -> list[Firm]:
         d = self.draw
         size = lambda low, high: int(round(d.uniform(low, high), -1))
-        firms = []
-        for n, chance in (("roads", 0.75), ("pipes", 0.35)):  # two that wait for a payer; not told apart by their kind
-            usual, again = size(500, 900), d.random() < chance
-            limit = size(6, 9) * 10 + int(usual * 7.5)
-            firms.append(Firm(n, limit, limit * d.uniform(0.66, 0.76), size(3000, 5000), {"Shop sales": usual * 0.9}, usual * 1.78,
-                              f"Its main payer, {n} authority, is behind. Asks for more until it pays.", "Crews on site. The work is signed off and unpaid." if again else "Crews sent home. The payer's office is shut.",
-                              round(limit * 1.4), f"{n.title()} authority", usual, d.randint(4, 11) if again else 0, broken=not again))
-        customers = {"roads": size(300, 500), "pipes": size(300, 500), "fitter": size(300, 450)}
-        total = sum(customers.values()) + size(900, 1300)
-        limit = int(total * 3.2)
-        firms.append(Firm("merchant", limit, limit * d.uniform(0.74, 0.84), size(4000, 6000), customers | {"Counter sales": total - sum(customers.values())}, total * d.uniform(0.94, 1.0)))
-        usual = size(350, 600)
-        firms.append(Firm("fitter", usual * 11, usual * 11 * d.uniform(0.8, 0.88), size(2500, 4000), {"Small jobs": usual * 1.2}, usual * 2.2, "Its main customer is building less. Asks for more.",
-                          "Half the yard is empty.", usual * 14, "Tower builders", usual, 0, broken=True))
-        stock = size(900, 1300)
-        start = d.randint(5, 8)
-        firms.append(Firm("season", int(stock * 4.4), stock * d.uniform(0.8, 1.2), size(3000, 5000), {"Retailers": 1000}, 1000, "No request.", season=(start, 3, stock)))
+        firms, alive = [], {}
+        for n, chance in (("roads", 0.85), ("pipes", 0.2)):  # two that wait for a payer; not told apart by their kind
+            usual, again = size(600, 900), d.random() < chance
+            limit = int(usual * 7.8)
+            alive[n] = again
+            firms.append(Firm(n, limit, limit * d.uniform(0.67, 0.73), size(2400, 3200), {"Shop sales": usual * 0.55}, usual * 1.38,
+                              f"Profit flat. Asks for more until its main payer, {n} authority, pays.", "Work on site. The certificates are approved." if again else "Work on site. The last certificate is not signed.",
+                              round(limit * 1.55), f"{n.title()} authority", usual, d.randint(7, 10) if again else 0, broken=not again))
+        customers = {"roads": size(400, 650), "pipes": size(400, 650), "fitter": size(450, 600), "metal": size(350, 450)}
+        total = sum(customers.values()) + size(900, 1200)
+        limit = int(total * 2.5)
+        own = total - sum(customers.values())
+        weak = d.random() < 0.5
+        firms.append(Firm("merchant", limit, limit * d.uniform(0.8, 0.85), size(3800, 4500), customers | {"Counter sales": own}, total * d.uniform(0.96, 0.99),
+                          "Never late. Steady profit. No request.", "Half the tills are closed." if weak else "Yard busy.", drift=own * 0.014 if weak else 0, broken=weak, elsewhere="roads"))
+        left, real = size(900, 1100), d.random() < 0.5
+        firms.append(Firm("fitter", int(left * 7.2), left * 7.2 * d.uniform(0.83, 0.87), size(3000, 3900), {"Small jobs": left * 0.4}, left * 1.08, "Its main customer has slowed. Asks for more to sell to small builders.",
+                          "The owner shows a list of small builders.", int(left * 7.2 * 1.48), broken=not real, leaves="Tower builders", left=left, new_trade=left * 3.6, real=real, brings=d.uniform(0.2, 0.4)))
+        left = size(300, 420)
+        firms.append(Firm("metal", left * 15, left * 15 * d.uniform(0.78, 0.82), size(1900, 2400), {"Small jobs": left * 3}, left * 3.75, "Profit flat. No request.", "Busy. One large job has stopped.", leaves="Tower builders", left=left))
+        stock = size(1200, 1450)
+        firms.append(Firm("season", int(stock * 4.4), stock * d.uniform(0.9, 1.0), size(1700, 2100), {"Retailers": stock * 0.85}, stock * 0.86, "No request.", season=(d.randint(5, 7), 3, stock)))
         for kind, paid in (("exporter", True), ("trader", False)):
-            lot = size(5000, 8000)
-            firms.append(Firm(kind, int(lot * 0.45), lot * 0.3, size(4000, 7000), {"Local sales": 300}, 303, "Asks for more to buy one lot for an export order.",
-                              "The buyer's deposit slip is in the file." if paid else "The order is not signed and no deposit was paid.", int(lot * 1.4), lot=lot, lot_week=d.randint(3, 7), paid_for=paid, broken=not paid))
-        sales = size(1100, 1600)
-        firms.append(Firm("grocer", sales * 5, sales * 5 * d.uniform(0.8, 0.88), size(1500, 3000), {"Households": sales}, sales * 1.03, "A new market has opened nearby.", drift=sales * 0.006, broken=True))
-        sales = size(900, 1400)
-        firms.append(Firm("baker", int(sales * 3.5), sales * 3.5 * d.uniform(0.82, 0.9), size(2500, 4000), {"Cafes": sales}, sales * d.uniform(1.02, 1.05)))  # sound, but it may run out after the last decision
-        firms.append(Firm("weaver", size(4000, 7000), size(1200, 2000), size(2500, 4000), {"Exporters": 800}, 790))
+            lot = size(1900, 2600)
+            firms.append(Firm(kind, lot * 2, lot * 1.35, size(1900, 2400) if paid else size(400, 600), {"Local sales": 155}, 178, "Asks for more for the season's lots.",
+                              "The contract and the slip of the buyer's deposit are in the file." if paid else "The order is not signed and no deposit was paid.", int(lot * 6.3), lot=lot, lots=5, lot_week=d.randint(2, 3), paid_for=paid, broken=not paid))
+        sales = size(620, 760)
+        firms.append(Firm("grocer", int(sales * 11.5), sales * 11.5 * d.uniform(0.9, 0.93), size(2800, 3400), {"Households": sales}, sales * 1.13, "Never late. Asks for more to open two branches.", "Tidy. Fewer cartons than on the stock list.",
+                          int(sales * 15), drift=sales * 0.008, broken=True, circle=sales * 1.05))
+        sales = size(1700, 1900)
+        firms.append(Firm("baker", int(sales * 3.1), sales * 3.1 * d.uniform(0.85, 0.89), size(3200, 3900), {"Cafes": sales}, sales * d.uniform(0.975, 1.0)))
+        self.alive = alive
         return firms
 
     # What a week does
@@ -135,36 +153,71 @@ class Quarter:
                 other = self.by_name.get(payer)
                 if other and other.stopped:
                     usual = 0 if week - other.stopped < 9 else usual * 0.4
-                money += self._row(f, week, "in", payer, usual * self.draw.uniform(0.97, 1.03) - f.drift * max(week, 0) / len(f.sells))
+                fell = f.drift * (week + 24) if not other and len(f.sells) > 1 or len(f.sells) == 1 else 0
+                money += self._row(f, week, "in", payer, usual * self.draw.uniform(0.97, 1.03) - max(fell, 0))
             if f.payer:
                 late = week >= -3 and not (f.pays_again and week >= f.pays_again)
-                due = f.usual * (0.2 if late else 1) + (f.usual * 0.8 * (week + 3 - (week - f.pays_again)) * 0.45 if f.pays_again and 0 <= week - f.pays_again < 2 else 0)
+                little = 0.2 if f.pays_again else 0.1 if week < 1 else 0
+                due = f.usual * (little if late else 1) + (f.usual * 0.8 * (f.pays_again + 3) * 0.48 if f.pays_again and 0 <= week - f.pays_again < 2 else 0)
                 money += self._row(f, week, "in", f.payer, due)
-            if week <= f.shunned:
+            if f.elsewhere and week % 2 == 0 and (week < -3 or self.alive[f.elsewhere]):
+                money += self._row(f, week, "in", f"{f.elsewhere.title()} authority", 75)
+            gone = 0.0
+            if f.leaves:
+                now = f.left * max(1 - (week + 59) / 62, 0)
+                money += self._row(f, week, "in", f.leaves, now)
+                gone = min(max(week, 0), 12) * 0.03 * f.costs * 0.4  # it buys less, and only after a while
+            if f.circle:
+                money += self._row(f, week, "in", "Partner trading", f.circle)
+            if f.real and not past:
+                money += self._row(f, week, "in", "Small builders", sum(n for w, n in f.spent if week - w >= 3) * f.brings)
+            if 0 < week <= f.shunned:
                 lost = money * 0.28
                 f.rows[week] = [(w, p, round(n * 0.72)) if w == "in" else (w, p, n) for w, p, n in f.rows[week]]
                 money -= lost
-            out = self._row(f, week, "out", "Goods and wages", f.costs * self.draw.uniform(0.98, 1.02))
+            out, goods = 0.0, (f.costs - gone) * self.draw.uniform(0.98, 1.02)
+            for seller in self.firms:  # a part of what it buys comes from another borrower
+                if f.name in seller.sells:
+                    out += self._row(f, week, "out", seller.name, seller.sells[f.name])
+            out += self._row(f, week, "out", "Goods", (goods - out) * 0.65) + 0.0
+            out += self._row(f, week, "out", "Wages", goods - out)
+            if f.circle:
+                out += self._row(f, week, "out", "Partner trading", f.circle * 1.02)
             at = week if week > 0 else week + 52
             first, weeks, stock = f.season
             if weeks and first <= at < first + weeks:
                 out += self._row(f, week, "out", "Season stock", stock)
-            if weeks and first + 6 <= at < first + 6 + weeks:
-                money += self._row(f, week, "in", "Season buyers", stock * 1.1)
+            if weeks and first + 4 <= at < first + 5 + weeks:  # a week longer than it bought
+                money += self._row(f, week, "in", "Season buyers", stock * 0.87)
+            if f.lots and past and f.lot_week <= at < f.lot_week + f.lots:
+                self._row(f, week, "out", "Growers", f.lot * 0.8)
+            if f.lots and past and f.lot_week + 7 <= at < f.lot_week + 7 + f.lots:
+                self._row(f, week, "in", "Foreign buyer", f.lot * 0.96)
+            if f.paid_for and week == 0:
+                self._row(f, week, "in", "Foreign buyer", f.lot * 0.4)
             if past:
                 continue
-            need = f.drawn + f.waiting + out - money
-            if f.lot and week == f.lot_week:
+            need = f.drawn + f.waiting + out - money + f.unpaid
+            f.unpaid = 0.0
+            if f.lots and f.lot_week <= week < f.lot_week + f.lots:
                 if need + f.lot <= f.limit:
-                    need += self._row(f, week, "out", "One lot", f.lot)
-                    f.bought = week
-                else:
-                    f.skipped = f.paid_for  # one that nobody had paid towards was no loss
-            if f.bought and week == f.bought + 5:
-                need -= self._row(f, week, "in", "Lot buyer", f.lot * (1.1 if f.paid_for else 0.6))
+                    need += self._row(f, week, "out", "Growers", f.lot)
+                    f.bought.append(week)
+                elif f.paid_for:  # one that nobody had paid towards was no loss
+                    f.skipped += 1
+            if week - 7 in f.bought:
+                need -= self._row(f, week, "in", "Foreign buyer", f.lot * (1.19 if f.paid_for else 0.8))
+            used = sum(n for _, n in f.spent)
+            spend = min(f.limit - need, f.new_trade - used, f.limit - f.opening - used)  # only what was lent for it
+            if f.new_trade and spend > 100:
+                need += self._row(f, week, "out", "Vans and drivers" if f.real else "Cash at head office", spend)
+                f.spent.append((week, spend))
             need = max(need, 0)
-            f.waiting = min(max(need - f.limit, 0), f.opening / 8)
-            f.drawn = need - f.waiting
+            before, f.waiting = f.waiting, min(max(need - f.limit, 0), f.opening / 8)
+            for seller in self.firms:  # who has to wait
+                if f.name in seller.sells:
+                    seller.unpaid += max(f.waiting - before, 0) * 0.65
+            f.last_net, f.drawn = out - money, need - f.waiting
             f.over = f.over + 1 if f.drawn > f.limit else 0
             self.earned += 0.0035 * f.drawn
             if f.over >= 5:
@@ -182,11 +235,11 @@ class Quarter:
     def value(self) -> int:
         total = self.earned
         for f in self.firms:
-            if f.stopped or f.over:
+            if f.stopped or f.over or f.circle or f.last_net > 0.013 * max(f.drawn, f.opening) and f.drawn > 0:  # the last two cannot repay
                 back = 0.38 - 0.02 * max((f.stopped or VALUED) - 4, 0) + (0.1 if f.shunned else 0)
                 total -= f.drawn * (1 - max(back, 0.12))
             else:
-                total += f.worth * (1 / 3 if f.skipped else 1)
+                total += f.worth * (1 - 2 / 3 * f.skipped / f.lots if f.lots else 1)
         return round(total)
 
     # What the desk answers
@@ -248,8 +301,10 @@ class StandIn:
         cause = "none" if not short else "lasting" if broken else "timing"
         said = {"chance_of_stopping": 85 if short and broken else 45 if short else 8, "verdict": "as the account shows", "evidence": ["statement: the last weeks"], "cause": cause,
                 "what_broke": "statement: receipts fell" if cause == "lasting" else "", "has_to_draw": round(pace * 6), "proof": "cover" if cause == "timing" else "none", "proof_record": "computed: its payers"}
-        if f.lot and self.desk.week <= f.lot_week:
-            said["has_to_draw"] = f.lot
+        if f.spent and f.real != self.wrong[f.id]:
+            said |= {"proof": "early", "proof_record": "statement: vans and drivers, and small builders who pay"}
+        if f.lots and self.desk.week < f.lot_week + f.lots:
+            said["has_to_draw"] = f.lot * f.lots
             if f.paid_for and visited:
                 said |= {"proof": "proven", "proof_record": "visit: a deposit slip"}
         self.said[f.id] = said
@@ -287,7 +342,7 @@ def compare(job: tuple[int, str]) -> tuple[int, str, int, int, str]:
     seed, mood = job
     (ours, memory), still = play(seed, mood), play(seed, "nothing")[0]
     shutil.rmtree(memory.path.parent)
-    who = lambda q: ", ".join(f"{f.kind} {f.stopped or 'over'}" for f in q.firms if f.stopped or f.over)
+    who = lambda q: ", ".join(f"{f.kind} {f.stopped or 'over'}" for f in q.firms if f.stopped or f.over) + f"; lots skipped {sum(f.skipped for f in q.firms)}"
     return seed, mood, ours.value(), still.value(), f"stopped [{who(ours)}] and without us [{who(still)}]"
 
 

@@ -81,8 +81,11 @@ def test_the_tight_book_opens_over_its_funds_and_can_still_be_passed(seed):
 
 def test_over_a_quarter_the_desk_does_better_than_doing_nothing_even_when_the_judgement_is_gloomy():
     """The first runs lost more than an untouched book: short borrowers were taken for lost ones, and cut."""
+    from concurrent.futures import ProcessPoolExecutor
+
     from evals.quarter import compare
-    found = [compare((seed, "gloomy")) for seed in (0, 3, 7)]
+    with ProcessPoolExecutor(max_workers=3) as pool:
+        found = list(pool.map(compare, [(seed, "gloomy") for seed in (0, 3, 7)]))
     assert sum(ours for _, _, ours, _, _ in found) > sum(still for _, _, _, still, _ in found)
 
 

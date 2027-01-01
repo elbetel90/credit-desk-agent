@@ -23,4 +23,5 @@ class FakeDesk:
             return {"borrowers": [{"id": b, "limit": n} for b, n in self.limits.items()]}, False
         if tool == "credit_set_limit":
             self.limits[arguments["borrower"]] = arguments["limit"]
-        return {"said": f"{tool} {sorted(map(str, arguments.values()))}"}, False
+        worth = {"valued_last_year": 900, "notes": "as credit_read_file says"} if tool == "credit_read_file" else {}
+        return {"said": f"{tool} {sorted(map(str, arguments.values()))}", **worth}, False

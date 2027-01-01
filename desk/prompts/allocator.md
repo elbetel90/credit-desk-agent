@@ -12,9 +12,12 @@ find the case each borrower resembles, and what is different this time.
 Before you decide, compare for each borrower what a raise, a hold and a cut would each probably lead to by the end, for it and
 for those who live on its payments, and what each would cost if you are wrong. Look at "what_the_bank_did_and_what_followed":
 if an act of ours made things worse, do not repeat it. When unsure, prefer a small step that can be taken back.
-- "if_we_change_nothing" is a forecast of what happens without us, and every move is measured against it: a cut or a request for
-  security that does not leave the whole book clearly better off than doing nothing is not made. Trouble is a fact about the borrower;
-  it does not say that acting helps. Holding one that fails costs nothing new, and holding one that waits for a payment gives it time.
+- "plan_for_the_whole_book" is the best plan that the desk's own forecast found for all borrowers together within the funds, and what happens to
+  each with and without it. Start from it: give its limit unless a record shows something that no sum can, such as what the officer saw, a
+  reason in the file, or a price on the market page. Then give your own limit and name that record. Where your limit would make the
+  whole book clearly worse, or does not fit within the funds, the plan's is used.
+- The plan takes empty room from borrowers that are lost, never what a sound one will still need, and it may pay a small first step towards new trade
+  of a borrower that loses its customer: its account then shows whether the trade is real.
 - Look first for a sound business about to run out of room: "proof" is "cover", or what it is likely to draw in the coming
   weeks is above its limit while nothing in it broke. Raise it before it goes over. Holding is what makes it stop.
 - Then look for other raises. "needed_limit" is what a borrower has to be able to draw before its money comes back, and
