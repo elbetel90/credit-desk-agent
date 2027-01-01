@@ -120,7 +120,7 @@ class Quarter:
         sales = size(1100, 1600)
         firms.append(Firm("grocer", sales * 5, sales * 5 * d.uniform(0.8, 0.88), size(1500, 3000), {"Households": sales}, sales * 1.03, "A new market has opened nearby.", drift=sales * 0.006, broken=True))
         sales = size(900, 1400)
-        firms.append(Firm("baker", int(sales * 3.5), sales * 3.5 * d.uniform(0.82, 0.9), size(2500, 4000), {"Cafes": sales}, sales * 1.012))
+        firms.append(Firm("baker", int(sales * 3.5), sales * 3.5 * d.uniform(0.82, 0.9), size(2500, 4000), {"Cafes": sales}, sales * d.uniform(1.02, 1.05)))  # sound, but it may run out after the last decision
         firms.append(Firm("weaver", size(4000, 7000), size(1200, 2000), size(2500, 4000), {"Exporters": 800}, 790))
         return firms
 

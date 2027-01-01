@@ -1,7 +1,7 @@
 # The model each tier uses. Prices are USD per million tokens (as read on OpenRouter, 31 Dec 2026) and only size
 # the reservation made before a call. What a call really cost comes back with its answer.
 tiers:
-  analyst: {model: anthropic/claude-haiku-5.5, usd_in: 0.10, usd_out: 0.50, effort: low, max_tokens: 3000, seconds: 60}
+  analyst: {model: anthropic/claude-haiku-5.5, usd_in: 0.10, usd_out: 0.50, effort: low, max_tokens: 6000, seconds: 60}
   judge: {model: z-ai/glm-5.4, usd_in: 1.40, usd_out: 4.40, effort: low, max_tokens: 6000, seconds: 90}  # allocator and challenger
 eval_limit_usd: 3.25   # all test calls with a real model
 live_limit_usd: 5   # all Sim Hours runs together

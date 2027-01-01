@@ -90,7 +90,7 @@ def most(old: Borrower, move: Limit, policy: Policy = Policy()) -> int:
 def fund(desk: Desk, moves: list[Limit], keep: dict[str, int], policy: Policy = Policy()) -> list[Limit]:
     """Pays for raises with room that others do not need, the idlest first and no more than is short. `keep` holds
     what each borrower must be left with; one that is not in it gives nothing. A raise that cannot be paid for
-    takes nothing from anyone, and the check after this refuses it."""
+    takes nothing from anyone, and the check after this refuses it. Last, while the desk is over its funds, idle room is taken to bring it back inside."""
     limits = {n: b.limit for n, b in desk.borrowers.items()}
     # Only a cut that will be allowed frees anything.
     limits |= {m.borrower: m.limit for m in moves if m.borrower in limits and m.limit < limits[m.borrower]
@@ -119,7 +119,12 @@ def fund(desk: Desk, moves: list[Limit], keep: dict[str, int], policy: Policy = 
                 taken[name] = taken.get(name, 0) + take
                 short -= take
                 used -= take
-    freed = [Limit(n, limits[n] - t, f"Room it does not need now, lent to another borrower. It keeps {limits[n] - t}.",
+    for name in sorted(spare, key=lambda n: -spare[n]):  # still over the funds: no raise can pass until the desk is back inside them
+        take = min(used - desk.funds, spare[name])
+        if take > 0:
+            taken[name] = taken.get(name, 0) + take
+            used -= take
+    freed = [Limit(n, limits[n] - t, f"Room it does not need, freed for the desk's funds. It keeps {limits[n] - t}.",
                    ("computed: what it draws, has needed lately and has coming",), idle=True) for n, t in taken.items()]
     return [m for m in moves if m.borrower not in taken] + freed
 

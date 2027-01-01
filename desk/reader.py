@@ -88,25 +88,25 @@ class Reader:
             week.missing.append("desk")
             return week
         week.desk = body
-        for borrower in sorted(set(BORROWER.findall(json.dumps(body)))):
-            for tool, into, name in (("credit_read_file", week.files, "file"), ("credit_read_statement", week.statements, "statement")):
-                args: dict[str, Any] = self.argument(tool, borrower, "borrower")
-                if "from_week" in self.schemas().get(tool, {}).get("required", []):
-                    answers = [self.call(number, tool, args | span) for span in spans(number)]
-                    answer, ok = [a for a, fine in answers if fine], all(fine for _, fine in answers)
-                else:
-                    answer, ok = self.call(number, tool, args)
+        self.schemas()  # read once, before the reads that go side by side
+        wanted = [(tool, into, f"{name} {b}", b, self.argument(tool, b, "borrower")) for b in sorted(set(BORROWER.findall(json.dumps(body))))
+                  for tool, into, name in (("credit_read_file", week.files, "file"), ("credit_read_statement", week.statements, "statement"))]
+        wanted += [("credit_read_page", week.pages, f"page {p}", p, self.argument("credit_read_page", p, "page")) for p in PAGES]
+
+        def read(one: tuple[str, dict[str, Any], str, str, dict[str, Any]]) -> tuple[Any, bool]:
+            tool, args = one[0], one[4]
+            if "from_week" not in self.schemas().get(tool, {}).get("required", []):
+                return self.call(number, tool, args)
+            answers = [self.call(number, tool, args | span) for span in spans(number)]
+            return [a for a, fine in answers if fine], all(fine for _, fine in answers)
+
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            for (_, into, name, key, _), (answer, ok) in zip(wanted, pool.map(read, wanted)):
                 if ok:
-                    into[borrower] = answer
+                    into[key] = answer
                 else:
-                    week.missing.append(f"{name} {borrower}")
+                    week.missing.append(name)
         self._history(week)
-        for page in PAGES:
-            answer, ok = self.call(number, "credit_read_page", self.argument("credit_read_page", page, "page"))
-            if ok:
-                week.pages[page] = answer
-            else:
-                week.missing.append(f"page {page}")
         return week
 
     def _history(self, week: Week) -> None:

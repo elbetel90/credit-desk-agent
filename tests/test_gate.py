@@ -148,3 +148,10 @@ def test_a_cover_is_made_as_large_as_the_funds_allow_and_a_lot_is_not():
     cover = move("B01", 2_500, proof="cover", needed=2_500)
     assert {m.borrower: m.limit for m in fund(desk, [cover], {"B02": 2_800})} == {"B01": 2_200, "B02": 2_800}
     assert [m.borrower for m in fund(desk, [move("B01", 2_500, proof="proven", needed=2_500)], {"B02": 2_800})] == ["B01"]
+
+
+def test_a_desk_over_its_funds_frees_idle_room_even_when_no_raise_can_be_paid():
+    desk = Desk(5_000, {"B01": Borrower(3_000, 3_000), "B02": Borrower(2_000, 300), "B03": Borrower(1_000, 900)}, cap=5_000)
+    freed = {m.borrower: m.limit for m in fund(desk, [], {"B02": 500, "B03": 1_000})}
+    assert freed == {"B02": 1_000}  # no more than it is over
+    assert {m.borrower: m.limit for m in fund(desk, [], {"B02": 1_500})} == {"B02": 1_500}  # a part helps too: less is missing next week

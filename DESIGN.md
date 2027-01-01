@@ -18,7 +18,7 @@ tick -> controller: store it, skip if already worked
      -> allocator: proposed limits and security; code adds proven raises, and cover for sound borrowers, that it left out
      -> challenger: harsh steps, increases over 10%, any increase at a 30% or higher chance of stopping
      -> code: who gets scarce funds first: a sound business about to run out, then a proven purchase, then the rest
-     -> code: idle room pays for raises, the idlest first, no more than is short, and for the desk being over its funds
+     -> code: idle room pays for raises, the idlest first, no more than is short; while the desk is over its funds it is freed without a raise too
      -> gate (code): funds, single-borrower/group limit, move size
      -> actor (code): a limit for every borrower (held if nothing passed), security, the outlook when due
      -> memory: what was read, judged, decided, filed
@@ -61,6 +61,10 @@ are provisional.
 
 `python -m evals.quarter` plays whole quarters on an invented desk that answers to our limits, each beside the same quarter left alone.
 Judgements come from a stand-in, so it is free, and it tests the code's decisions and not the agents' reading.
+
+Two things it showed. Freeing idle room without a raise to pay for changed no result on 34 books. And a rule that gave
+sound borrowers more room from week 10 to last until the valuation never acted: failed loans had used the funds by then. What carries them past
+week 13 is the raise made in the first weeks, so there is no separate rule for the end.
 
 ## Memory
 
@@ -115,7 +119,8 @@ gets no increase without the challenger.
 | Restart mid-week | Each write has a key (run, week, tool, borrower); the desk is read before it is sent again |
 | Model fails or answers badly | One retry, then that limit is left unchanged; an outlook is still filed from the last judgement |
 | `stop` | No further calls or writes |
-| A tick's reply | Held until the week is worked, up to the relay's deadline less a margin |
+| A tick's reply | Sent at once; the work follows. Ticks come every 120 seconds whenever we reply, so a week has to be worked in that time |
+| Tick before `start_session` | Kept, and worked when the run opens |
 
 ## Why more than one agent
 

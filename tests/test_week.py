@@ -283,3 +283,10 @@ def test_a_weak_payer_alone_is_no_reason_to_cover(tmp_path, record, proof):
     actor.write(1, "credit_send_officer", {"borrower": "B01"}, "B01")
     found = _with_proof(Week(2), None, {"B01": {"cause": "timing", "proof": "cover", "proof_record": record}}, actor, {"B01": {WEAK: ["x"]}})
     assert found["B01"]["proof"] == proof
+
+
+@pytest.mark.parametrize("item, fine", [("prior judgement (week 2): 60%", True), ("what the bank did: week 5 limit cut", True), ("a feeling", False)])
+def test_evidence_may_name_our_last_view_beside_a_record(item, fine):
+    from desk.agents import cites_read
+    assert cites_read(["statement: week 3", item], {"statement", "computed"}) is fine
+    assert not cites_read(["prior judgement (week 2): 60%"], {"statement"})

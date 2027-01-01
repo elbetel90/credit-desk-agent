@@ -48,6 +48,8 @@ ago. A high chance of stopping for want of room is no reason against "cover"; it
 shut, or that pays nobody any more, is not cover. "none": only its own request, plan
 or story; an order with nothing paid or promised; or customers who are gone. "proof_record" starts with "statement" or
 "visit" or "computed" when there is proof. Say "none" when unsure.
+Be brief: one sentence of at most 30 words for each text, at most four evidence items and at most two contradictions. An answer that
+runs on is cut off and lost.
 Give at least one evidence item. Start each with the record it comes from: "statement", "file", "visit", "desk",
 "handbook", "closed-files", "market" or "computed". Name only records you were shown. Do not state anything no record shows.
 If you were shown what we judged before, add "reversal_happened": true or false, saying whether what would have
