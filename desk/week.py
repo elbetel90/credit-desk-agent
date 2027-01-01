@@ -13,7 +13,8 @@ from typing import Any, Callable
 
 from . import agents, gate
 from .actor import LIMIT, OUTLOOK, SECURITY, VISIT, Actor
-from .facts import facts, recent_need
+from .facts import RECENT, depended_on, facts, links, recent_need, year
+from .facts import rows as entries
 from .llm import Model
 from .memory import Memory
 from .reader import Reader, Week
@@ -76,21 +77,71 @@ def run_week(number: int, reader: Reader, actor: Actor, memory: Memory, model: M
         for name in computed:
             if name in desk.borrowers:
                 computed[name]["most_needed_lately"] = desk.borrowers[name].need
+        _see_further(week, desk, computed, memory)
     judgements = _judge(week, list(set(week.files | week.statements) - stopped), memory, model, lessons, actor.visits(number), computed)
     known = (set(week.files) | set(week.statements) | set(desk.borrowers if desk else ())) - stopped
     # A visit uses no funds, so it needs only to know the borrower. The riskiest are seen first.
     seen = _visit(number, known, _to_visit(number, judgements, actor, _undecided(week, desk, judgements)), actor, memory, policy)
     if seen:
         judgements |= _judge(week, list(seen), memory, model, lessons, actor.visits(number), computed)
-    judgements = _with_proof(week, desk, judgements, actor)
+    judgements = _with_proof(week, desk, judgements, actor, computed)
+    _confirm(number, judgements, memory, actor, policy)
     plan = _allocate(week, judgements, model, lessons, left, computed, actor.visits(number))
-    _secure(week, known, desk, plan, actor, memory, left)
+    _secure(week, known, desk, plan, actor, memory, left, judgements)
     if desk:
         left = policy.harsh_steps_per_4_weeks - _harsh_steps(memory, number)
         _set_limits(week, desk, plan, judgements, actor, memory, model, policy, left, computed)
     if number in OUTLOOK_WEEKS:
         _outlook(number, desk, judgements, actor, shapes)
     return True
+
+
+def _names(week: Week) -> dict[str, str]:
+    return {n: r["name"] for n, r in rows(week.desk).items() if r.get("name")}
+
+
+def _see_further(week: Week, desk: gate.Desk, computed: dict[str, Any], memory: Memory) -> None:
+    """Adds what one statement of a few weeks cannot show: the year before, the other borrowers, and what our own acts did."""
+    secured = {r["args"]["borrower"]: r["week"] for r in memory.journal() if r["tool"] == SECURITY and r["ok"]}
+    tied = links(week.statements, _names(week), {n for n, b in desk.borrowers.items() if not b.stopped}, secured)
+    for name, found in computed.items():
+        if b := desk.borrowers.get(name):
+            waiting = rows(week.desk).get(name, {}).get("suppliers_waiting")
+            found |= year(week.history.get(name), week.statements[name], week.number, b.drawn, waiting if type(waiting) is int else 0)
+            found |= tied.get(name, {})
+            if did := _what_we_did(name, week, memory):
+                found["what_the_bank_did_and_what_followed"] = did
+
+
+def _what_we_did(name: str, week: Week, memory: Memory) -> list[str]:
+    """Each change we made to one borrower, with its weekly receipts before and since."""
+    found, limit, listed = [], None, entries(week.statements.get(name))
+    weekly = lambda first, last: round(sum(a for w, way, _, a in listed if way == "in" and first <= w <= last) / (last - first + 1))
+    for r in memory.journal():
+        if not r["ok"] or r["week"] >= week.number:
+            continue
+        said = None
+        if r["tool"] == "credit_read_desk" and limit is None:
+            limit = rows(r["body"]).get(name, {}).get("limit")
+        elif r["tool"] == LIMIT and r["args"].get("borrower") == name:
+            said, limit = f"limit {limit} to {r['args']['limit']}" if limit not in (None, r["args"]["limit"]) else None, r["args"]["limit"]
+        elif r["tool"] == SECURITY and r["args"].get("borrower") == name:
+            said = "security registered"
+        if said:
+            at = r["week"]
+            found.append(f"week {at}: {said}; receipts {weekly(at - RECENT, at - 1)} a week before, {weekly(at, week.number - 1)} since")
+    return found[-4:]
+
+
+def _confirm(number: int, judgements: dict[str, Any], memory: Memory, actor: Actor, policy: gate.Policy) -> None:
+    """One reading is not enough to act against a borrower. "failing": said two weeks running, or after the officer went.
+    "lost": nearly certain, and said two weeks running."""
+    seen = actor.visits(number)
+    for name, j in judgements.items():
+        last = memory.record(name, before=number) or {}
+        bad = lambda said, floor: said.get("cause") == "lasting" and said.get("chance_of_stopping", 0) >= floor
+        j["failing"] = bad(j, policy.failing_chance) and (name in seen or bad(last, policy.failing_chance))
+        j["lost"] = bad(j, policy.lost_chance) and bad(last, policy.lost_chance)
 
 
 def _judge(week: Week, names: list[str], memory: Memory, model: Model, lessons: str, visits: dict[str, Any],
@@ -148,7 +199,7 @@ def _opening(memory: Memory, shapes: Shapes) -> dict[str, int]:
     return {}
 
 
-def _with_proof(week: Week, desk: gate.Desk | None, judgements: dict[str, Any], actor: Actor) -> dict[str, Any]:
+def _with_proof(week: Week, desk: gate.Desk | None, judgements: dict[str, Any], actor: Actor, computed: dict[str, Any]) -> dict[str, Any]:
     """Adds the limit each borrower needs, summed here and not by a model. What a borrower says of itself proves nothing:
     proof rests on its account or on what the officer saw."""
     found = {}
@@ -165,6 +216,8 @@ def _with_proof(week: Week, desk: gate.Desk | None, judgements: dict[str, Any], 
             asks = file.get("asks_for") if isinstance(file, dict) else None
             if type(asks) is int:
                 judged["asks_for"] = asks
+            if judged.get("proof") == "cover":  # the shortfall runs on for some weeks before the money comes
+                needed = max(needed, computed.get(name, {}).get("likely_drawn_in_4_weeks_at_this_pace", 0))
             # nobody is lent more than they asked for, and nobody's room is judged by a request
             judged["needed_limit"] = min(needed, max(asks, old.limit)) if type(asks) is int and asks > 0 else needed
         found[name] = judged
@@ -237,12 +290,13 @@ def _read(week: Week, borrower: str, actor: Actor) -> set[str]:
 
 
 def _secure(week: Week, known: set[str], desk: gate.Desk | None, plan: dict[str, Any], actor: Actor,
-            memory: Memory, harsh_left: int) -> None:
+            memory: Memory, harsh_left: int, judgements: dict[str, Any]) -> None:
     number = week.number
     moves = [gate.Security(i["borrower"], i["reason"], tuple(map(str, i["evidence"]))) for i in plan.get("security", [])]
     secured = {n for n, b in desk.borrowers.items() if b.secured} if desk else set()
     cited = [m for m in moves if agents.cites_read(list(m.evidence), _read(week, m.borrower, actor))]
-    allowed, refused = gate.check_security(known, cited, secured, harsh_left)
+    allowed, refused = gate.check_security(known, cited, secured, harsh_left, {n for n, j in judgements.items() if j.get("lost")},
+                                            depended_on(week.statements, _names(week), known))
     refused += [(m, "evidence_names_no_record_we_read") for m in moves if not agents.cites_read(list(m.evidence), _read(week, m.borrower, actor))]
     for move, why in refused:
         actor.refusal(number, SECURITY, asdict(move), why)
@@ -279,14 +333,17 @@ def _set_limits(week: Week, desk: gate.Desk, plan: dict[str, Any], judgements: d
                     actor.refusal(week.number, LIMIT, item, f"challenger: {said['why'] if said and 'why' in said else 'no answer'}")
                     continue
         move = gate.Limit(name, new, item["reason"], tuple(map(str, item["evidence"])), agreed,
-                          judged.get("chance_of_stopping"), judged.get("cause") == "lasting", judged.get("proof", "none"), judged.get("needed_limit"))
+                          judged.get("chance_of_stopping"), bool(judged.get("failing")), judged.get("proof", "none"), judged.get("needed_limit"))
         if not agents.cites_read(item["evidence"], _read(week, name, actor)):
             actor.refusal(week.number, LIMIT, asdict(move), "evidence_names_no_record_we_read")
             continue
         moves.append(move)
     moves = _close_room(desk, moves, judgements, policy)
-    moves = gate.fund(desk, moves, {n: max(j["needed_limit"], desk.borrowers[n].need) * (100 + MARGIN_PCT) // 100
-                                    for n, j in judgements.items() if "needed_limit" in j and n in desk.borrowers}, policy)
+    # Room is idle only when a year of the account, or the officer, shows that nothing is coming.
+    known = set(week.history) | set(actor.visits(week.number))
+    moves = gate.fund(desk, moves, {n: max(j["needed_limit"], desk.borrowers[n].need, computed.get(n, {}).get("likely_most_drawn_if_last_year_repeats", 0),
+                                           computed.get(n, {}).get("likely_drawn_in_4_weeks_at_this_pace", 0)) * (100 + MARGIN_PCT) // 100
+                                    for n, j in judgements.items() if "needed_limit" in j and n in desk.borrowers and n in known}, policy)
     allowed, refused = gate.check_limits(desk, moves, policy, harsh_left)
     for move, why in refused:
         actor.refusal(week.number, LIMIT, asdict(move), why)
@@ -309,11 +366,13 @@ def _left_out(desk: gate.Desk, plan: dict[str, Any], judgements: dict[str, Any],
         return []
     raised = {i["borrower"] for i in plan.get("limits", []) if (b := desk.borrowers.get(i["borrower"])) and i["limit"] > b.limit}
     found = []
-    for name, judged in sorted(judgements.items(), key=lambda j: j[1].get("chance_of_stopping", 100)):
+    for name, judged in sorted(judgements.items(), key=lambda j: (j[1].get("proof") != "cover", j[1].get("chance_of_stopping", 100))):
         old, proof = desk.borrowers.get(name), judged.get("proof")
-        if not old or old.stopped or name in raised or judged.get("chance_of_stopping", 100) >= policy.failing_chance:
+        # A sound business short of room may well stop: that is the reason to cover it, not a reason against.
+        likely = judged.get("cause") == "lasting" if proof == "cover" else judged.get("chance_of_stopping", 100) >= policy.failing_chance
+        if not old or old.stopped or name in raised or likely:
             continue
-        want = judged.get("needed_limit", 0) if proof == "proven" else judged.get("asks_for", 0) if proof == "early" else 0
+        want = judged.get("needed_limit", 0) if proof in ("proven", "cover") else judged.get("asks_for", 0) if proof == "early" else 0
         if want > old.limit:
             found.append({"borrower": name, "limit": want, "reason": f"Raise: the proof is {proof}", "evidence": [judged["proof_record"]]})
     return found
@@ -323,7 +382,7 @@ def _close_room(desk: gate.Desk, moves: list[gate.Limit], judgements: dict[str, 
     """A borrower likely to stop for a lasting cause keeps no unused room, whatever the allocator left out."""
     for name, old in desk.borrowers.items():
         judged = judgements.get(name, {})
-        if old.stopped or judged.get("proof") == "proven" or judged.get("cause") != "lasting" or judged.get("chance_of_stopping", 0) < policy.failing_chance:
+        if old.stopped or judged.get("proof") == "proven" or not judged.get("failing"):
             continue
         floor = max(old.drawn, old.need)
         if 0 < floor < old.limit and not any(m.borrower == name and m.limit <= floor for m in moves):

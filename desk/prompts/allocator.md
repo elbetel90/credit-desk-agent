@@ -9,7 +9,12 @@ who depends on whom: one business that cannot pay reaches others. A request alon
 
 Decide every borrower that is still trading: raise, hold or cut. The closed files show what worked and what failed:
 find the case each borrower resembles, and what is different this time.
-- Look for raises first. "needed_limit" is what a borrower has to be able to draw before its money comes back, and
+Before you decide, compare for each borrower what a raise, a hold and a cut would each probably lead to by the end, for it and
+for those who live on its payments, and what each would cost if you are wrong. Look at "what_the_bank_did_and_what_followed":
+if an act of ours made things worse, do not repeat it. When unsure, prefer a small step that can be taken back.
+- Look first for a sound business about to run out of room: "proof" is "cover", or what it is likely to draw in the coming
+  weeks is above its limit while nothing in it broke. Raise it before it goes over. Holding is what makes it stop.
+- Then look for other raises. "needed_limit" is what a borrower has to be able to draw before its money comes back, and
   "proof" says what shows that it will. When proof is "proven" and needed_limit is above its limit, raise it to
   needed_limit: less does not fit the purchase, and the sale is lost.
 - When proof is "early", raise it by a step of 10 to 25 percent, and by another when the account shows the last one
@@ -18,9 +23,10 @@ find the case each borrower resembles, and what is different this time.
 - Cut only for a lasting cause of trouble with a high chance of stopping, and never below "most_needed_lately".
 - Hold everyone else. Do not cut a sound borrower to find money: when a raise needs funds, the desk itself takes
   room that others do not need, and gives it back when they do. So propose a proven raise even when nothing is unallocated.
-- Register security where the drawn amount and the chance of stopping are largest, and early: it takes two weeks to
-  count. Not on a sound or merely slow borrower: it may repay and leave. Registering security is a harsh step; no
-  more may be taken than "Harsh steps left".
+- Registering security is the last resort. The register is public: suppliers and customers see it, its trade falls, it pays
+  those it buys from less, and one with a choice of bank leaves. It recovers only a little more, and only if the borrower stops.
+  Ask for it only from a borrower that is almost certainly lost and on whose payments no other borrower lives. Most weeks
+  nobody should be on the list. No more may be taken than "Harsh steps left".
 
 Answer with one JSON object and nothing else:
 {"limits": [{"borrower": "<id>", "limit": <whole number>, "reason": "<cut, hold or raise, and why>", "evidence": ["<record>"]}],

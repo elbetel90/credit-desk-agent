@@ -47,7 +47,7 @@ def test_a_harsh_step_needs_the_challenger():
 
 def test_a_move_needs_a_reason_and_a_record():
     assert why(move("B02", 3_900, reason=" "), move("B01", 3_900, evidence=())) == ["no_reason", "no_evidence"]
-    assert check_security(DESK.borrowers, [Security("B02", "late", ())])[1][0][1] == "no_evidence"
+    assert check_security(DESK.borrowers, [Security("B02", "late", ())], lost={"B02"})[1][0][1] == "no_evidence"
 
 
 def test_one_limit_move_for_a_borrower_in_a_week():
@@ -111,7 +111,7 @@ def test_only_two_harsh_steps_are_taken():
     desk = Desk(funds=10_000, cap=5_000, borrowers={n: Borrower(limit=1_000, drawn=900) for n in ("B01", "B02", "B03")})
     cuts = [move(n, 800, challenged=True, **FAILING) for n in ("B01", "B02", "B03")]
     assert why(*cuts, desk=desk) == ["no_harsh_step_left"]
-    assert [w for _, w in check_security(desk.borrowers, [Security("B01", "late", ("desk",))], harsh_left=0)[1]] == ["no_harsh_step_left"]
+    assert [w for _, w in check_security(desk.borrowers, [Security("B01", "late", ("desk",))], harsh_left=0, lost={"B01"})[1]] == ["no_harsh_step_left"]
 
 
 def test_a_stopped_borrower_is_not_moved_but_still_uses_funds():
@@ -135,3 +135,16 @@ def test_a_cut_that_will_be_refused_pays_for_nothing():
     moves = fund(FULL, [move("B03", 1_000), up], {"B02": 1_650})
     allowed, refused = check_limits(FULL, moves)
     assert [m.borrower for m, _ in refused] == ["B03"] and {m.borrower: m.limit for m in allowed} == {"B01": 5_000, "B02": 3_000}
+
+
+def test_security_is_only_for_one_already_lost_whom_nobody_lives_on():
+    ask = [Security(n, "late", ("desk",)) for n in ("B01", "B02", "B03")]
+    allowed, refused = check_security(DESK.borrowers, ask, lost={"B01", "B02"}, needed={"B02"})
+    assert [m.borrower for m in allowed] == ["B01"] and [w for _, w in refused] == ["others_depend_on_it", "not_judged_lost"]
+
+
+def test_a_cover_is_made_as_large_as_the_funds_allow_and_a_lot_is_not():
+    desk = Desk(5_000, {"B01": Borrower(2_000, 1_900), "B02": Borrower(3_000, 1_000)}, cap=5_000)
+    cover = move("B01", 2_500, proof="cover", needed=2_500)
+    assert {m.borrower: m.limit for m in fund(desk, [cover], {"B02": 2_800})} == {"B01": 2_200, "B02": 2_800}
+    assert [m.borrower for m in fund(desk, [move("B01", 2_500, proof="proven", needed=2_500)], {"B02": 2_800})] == ["B01"]

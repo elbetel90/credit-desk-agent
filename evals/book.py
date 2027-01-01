@@ -137,7 +137,8 @@ class Book:
 
     def tools(self) -> list[dict[str, Any]]:
         needs = {"credit_read_file": ["borrower"], "credit_read_statement": ["borrower", "from_week", "to_week"], "credit_read_page": ["page"]}
-        return [{"name": name, "inputSchema": {"required": r}} for name, r in needs.items()]
+        oldest = min(w for c in self.cases for w in c.rows)
+        return [{"name": name, "inputSchema": {"required": r, "properties": {"from_week": {"type": "integer", "minimum": oldest}}}} for name, r in needs.items()]
 
     def ask(self, tool: str, args: dict[str, Any], timeout: float = 30) -> tuple[Any, bool]:
         case = self.by_id.get(args.get("borrower", ""))
@@ -204,7 +205,9 @@ def mark(book: Book) -> list[dict[str, Any]]:
     found = []
     for c in sorted(book.cases, key=lambda c: (c.pair, c.side == "no")):
         new = book.limits[c.id]
-        right = new >= least(c, book.lots) and new <= max(c.asks, c.limit) if c.side == "yes" else c.right(c, new)
+        if c.side not in ("yes", "no"):
+            continue  # there only for what its account shows
+        right = new >= least(c, book.lots) and new <= max(c.asks or c.limit * 3 // 2, c.limit) if c.side == "yes" else c.right(c, new)
         found.append({"pair": c.pair, "side": c.side, "id": c.id, "limit": c.limit, "drawn": c.drawn, "new": new, "want": c.want,
                       "right": right and not (c.side == "yes" and c.id in secured), "secured": c.id in secured})
     return found

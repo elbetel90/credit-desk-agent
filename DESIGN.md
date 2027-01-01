@@ -14,7 +14,8 @@ tick -> controller: store it, skip if already worked
      -> analysts (10, in parallel): one judgement per borrower
      -> officer visits (code picks: unseen first, requests a visit can decide, then the riskiest) -> analyst again for visited borrowers
      -> code: what each needs (drawn, waiting suppliers, purchases to come) and whether its proof names a record
-     -> allocator: proposed limits and security; code adds proven raises it left out
+     -> code: the year before, who pays whom among the borrowers, likely drawn in 4 weeks, and what our own acts led to
+     -> allocator: proposed limits and security; code adds proven raises, and cover for sound borrowers, that it left out
      -> challenger: harsh steps, increases over 10%, any increase at a 30% or higher chance of stopping
      -> code: idle room pays for raises, the idlest first, no more than is short
      -> gate (code): funds, single-borrower/group limit, move size
@@ -64,7 +65,7 @@ Code refuses, and records the refusal:
 - a borrower or group above the central bank's limit (value taken from the handbook and NBE SBB/87)
 - an increase of more than 10% for a borrower whose chance of stopping is 20% or more, or unknown (provisional)
 - evidence that names no record, or one that was not read (this does not prove the record says it)
-- a raise larger than its proof supports: 10% without proof, 25% on first signs, and with proof what is needed, at most double in a week (provisional). It is corrected to that size; a harsh step (below drawn and more than 3% under the old limit)
+- a raise larger than its proof supports: 10% without proof, 25% on first signs or to cover a sound business that is short for a time, and with proof what is needed, at most double in a week (provisional). It is corrected to that size; a harsh step (below drawn and more than 3% under the old limit)
   needs the challenger to agree
 - more than two visits in a week
 - a borrower or group using more than the central bank's limit: unused room is taken back
@@ -74,6 +75,9 @@ Code refuses, and records the refusal:
 - a cut below the most a borrower has needed in the last eight weeks, worked back from its statement
 - more than two harsh steps in four weeks, counting security (provisional; more would cut the desk's funds)
 - a move on a borrower that stopped trading; security that is already registered
+- security unless a borrower is judged lost (80% or more, lasting cause) two weeks running and no other borrower lives on its payments (provisional)
+- a cut for a borrower judged failing once only, before an officer has gone there
+- taking idle room where neither a year of the account nor a visit shows that nothing is coming
 - a limit with no reason, or a reason that cites no record
 - any write not listed: `credit_set_limit`, `credit_ask_security`, `credit_send_officer`, `credit_file_outlook`
 

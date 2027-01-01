@@ -33,3 +33,33 @@ def test_what_was_drawn_in_earlier_weeks_follows_from_what_is_drawn_now():
     assert recent_need(statement, week=4, drawn=1_000, waiting=600) == 1_600
     assert recent_need(None, week=4, drawn=1_000) == 1_000
     assert recent_need(["1|in|Buyer|900"], week=12, drawn=100) == 100  # too long ago to count
+
+
+def test_the_same_weeks_a_year_ago_show_what_is_coming():
+    from desk.facts import season
+    flat = [f"{w}|{way}|X|100" for w in range(-59, -7) for way in ("in", "out")]
+    assert season(flat, 5) == {"most_extra_drawn": 0}
+    buys = flat + ["-45|out|Publisher|900", "-41|in|Parents|950"]  # a year before weeks 7 and 11
+    assert season(buys, 5) == {"most_extra_drawn": 900, "reached_in_weeks": 3, "came_back_within_these_weeks": 950}
+    assert season([], 5) == {} and season(["-7|in|X|1"], 5) == {}
+
+
+def test_a_payer_that_was_slow_before_and_came_back_is_told_from_one_that_never_was():
+    from desk.facts import slowed_before
+    pays = lambda slow: [f"{w}|in|Council|{5 if w in slow else 100}" for w in range(-59, -7)]
+    assert "in 2 of 13" in slowed_before(pays(range(-51, -43)), "Council") and "came back after 2" in slowed_before(pays(range(-51, -43)), "Council")
+    assert slowed_before(pays(()), "Council").startswith("never")
+
+
+def test_a_fading_payer_is_looked_up_in_the_other_statements():
+    from desk.facts import depended_on, links
+    fades = [f"{w}|in|Roads Office|{900 if w < 1 else 100}" for w in range(-7, 5)]
+    other = [f"{w}|in|{p}|300" for w in range(-7, 5) for p in ("Roads Office", "Mender")]
+    alone = [f"{w}|in|Water Office|{900 if w < 1 else 100}" for w in range(-7, 5)]
+    names = {"B01": "Mender", "B02": "Mill", "B03": "Digger"}
+    books = {"B01": fades + [f"{w}|out|Mill|300" for w in range(-7, 5)], "B02": other, "B03": alone}
+    found = links(books, names, {"B01", "B02", "B03"}, {"B01": 2})
+    assert found["B01"]["fading_payers_and_our_other_borrowers"] == ["Roads Office: 100 a week here, was 900; pays another borrower 300, was 300"]
+    assert found["B03"]["fading_payers_and_our_other_borrowers"][0].endswith("pays no other borrower of this bank")
+    assert found["B02"]["customers_who_also_borrow_here"] == ["Mender: 300 a week, was 300; the bank registered security on it in week 2"]
+    assert depended_on(books, names, {"B01", "B02", "B03"}) == {"B01"} and depended_on(books, names, {"B01", "B03"}) == set()

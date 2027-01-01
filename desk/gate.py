@@ -6,7 +6,7 @@ not allow.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Collection
 
 
@@ -34,6 +34,7 @@ class Policy:
     early_increase_pct: int = 25  # a record shows the first signs of what the raise is for
     proven_increase_pct: int = 100  # a record proves it: up to what is needed, and never more than this in a week
     failing_chance: int = 60  # from here up, with a lasting cause, no unused room is left
+    lost_chance: int = 80  # from here up, with a lasting cause and in two weeks running, security may be registered
     visits_per_week: int = 2
     harsh_steps_per_4_weeks: int = 2  # the handbook trims the funds for each one after the second; provisional
 
@@ -47,7 +48,7 @@ class Limit:
     challenged: bool = False  # the challenger agreed
     chance: int | None = None  # this week's chance of stopping
     lasting: bool = False  # this week's cause of trouble is a lasting one
-    proof: str = "none"  # proven, early or none: what a record shows for the raise
+    proof: str = "none"  # proven, early, cover (a sound business, short for a time) or none
     needed: int | None = None  # the limit that covers what it has to draw before its money comes back
     idle: bool = False  # room it does not need, taken to pay for another's raise
 
@@ -79,10 +80,10 @@ def harsh(new: int, old: Borrower) -> bool:
 def most(old: Borrower, move: Limit, policy: Policy = Policy()) -> int:
     """The highest limit that what is known supports this week. The size of a raise follows its proof."""
     base = exposure(old.limit, old.drawn)
-    step = base * (100 + (policy.early_increase_pct if move.proof == "early" else policy.small_step_pct)) // 100
+    step = base * (100 + (policy.early_increase_pct if move.proof in ("early", "cover") else policy.small_step_pct)) // 100
     if move.proof == "proven" and move.needed:
         step = max(step, min(move.needed, base * (100 + policy.proven_increase_pct) // 100))
-    back = old.opening if move.chance is not None and move.chance < policy.failing_chance else 0
+    back = old.opening if move.proof == "cover" or move.chance is not None and move.chance < policy.failing_chance else 0
     return max(step, back)
 
 
@@ -102,8 +103,13 @@ def fund(desk: Desk, moves: list[Limit], keep: dict[str, int], policy: Policy = 
     for move in raises:
         b = desk.borrowers[move.borrower]
         short = used + exposure(move.limit, b.drawn) - exposure(b.limit, b.drawn) - desk.funds
-        if short > sum(max(s, 0) for s in spare.values()):
-            continue
+        missing = short - sum(max(s, 0) for s in spare.values())
+        if missing > 0:
+            # Half a lot buys nothing, but part of a cover or of a step still helps.
+            if move.proof not in ("early", "cover") or move.limit - missing <= exposure(b.limit, b.drawn):
+                continue
+            moves = [replace(m, limit=m.limit - missing) if m is move else m for m in moves]
+            move, short = replace(move, limit=move.limit - missing), short - missing
         used += exposure(move.limit, b.drawn) - exposure(b.limit, b.drawn)
         for name in sorted(spare, key=lambda n: -spare[n]):
             take = min(short, spare[name])
@@ -201,12 +207,14 @@ def trim_groups(desk: Desk, moves: list[Limit]) -> list[Limit]:
 
 
 def check_security(known: Collection[str], moves: list[Security], secured: Collection[str] = (),
-                   harsh_left: int | None = None) -> tuple[list[Security], list[Refusal]]:
-    """The handbook counts registering security as a harsh step, so it spends from the same allowance."""
+                   harsh_left: int | None = None, lost: Collection[str] = (), needed: Collection[str] = ()) -> tuple[list[Security], list[Refusal]]:
+    """The last resort: the register is public, so it costs the borrower trade, and those who live on its payments.
+    Only for one already judged lost, and not while another borrower depends on it. It is also a harsh step."""
     allowed, refused = [], []
     harsh_left = Policy().harsh_steps_per_4_weeks if harsh_left is None else harsh_left
     for move in moves:
         why = ("unknown_borrower" if move.borrower not in known else "already_secured" if move.borrower in secured
+               else "not_judged_lost" if move.borrower not in lost else "others_depend_on_it" if move.borrower in needed
                else unsupported(move) or (None if len(allowed) < harsh_left else "no_harsh_step_left"))
         refused.append((move, why)) if why else allowed.append(move)
     return allowed, refused

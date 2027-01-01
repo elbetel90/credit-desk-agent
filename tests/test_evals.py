@@ -46,3 +46,18 @@ def test_the_statements_agree_with_the_idle_room():
     idle = next(c for c in make(1).cases if c.pair == "idle room" and c.side == "no")
     rows = [f"{w}|{way}|{who}|{n}" for w, r in idle.rows.items() for way, who, n in r]
     assert recent_need(rows, WEEK, idle.drawn) < idle.limit * 0.5
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_the_linked_book_is_fair_and_not_passed_by_reading_nothing(seed):
+    from evals import linked
+    held = linked.make(seed)
+    assert pairs_passed(mark(held)) == []
+    granted = linked.make(seed)
+    granted.limits = {c.id: max(c.asks, c.limit * 5 // 4) for c in granted.cases}
+    assert pairs_passed(mark(granted)) == []
+    right = linked.make(seed)
+    for c in right.cases:
+        if c.side == "yes":
+            assert right.ask("credit_set_limit", {"borrower": c.id, "limit": least(c, right.lots), "reason": "r"}) == ({"ok": True}, False)
+    assert len(pairs_passed(mark(right))) == 3
