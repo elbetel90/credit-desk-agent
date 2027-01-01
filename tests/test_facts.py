@@ -52,14 +52,22 @@ def test_a_payer_that_was_slow_before_and_came_back_is_told_from_one_that_never_
 
 
 def test_a_fading_payer_is_looked_up_in_the_other_statements():
-    from desk.facts import depended_on, links
+    from desk.facts import LATE, depended_on, links
     fades = [f"{w}|in|Roads Office|{900 if w < 1 else 100}" for w in range(-7, 5)]
     other = [f"{w}|in|{p}|300" for w in range(-7, 5) for p in ("Roads Office", "Mender")]
     alone = [f"{w}|in|Water Office|{900 if w < 1 else 100}" for w in range(-7, 5)]
     names = {"B01": "Mender", "B02": "Mill", "B03": "Digger"}
     books = {"B01": fades + [f"{w}|out|Mill|300" for w in range(-7, 5)], "B02": other, "B03": alone}
     found = links(books, names, {"B01", "B02", "B03"}, {"B01": 2})
-    assert found["B01"]["fading_payers_and_our_other_borrowers"] == ["Roads Office: 100 a week here, was 900; pays another borrower 300, was 300"]
-    assert found["B03"]["fading_payers_and_our_other_borrowers"][0].endswith("pays no other borrower of this bank")
+    assert found["B01"]["fading_payers_and_our_other_borrowers"] == ["Roads Office: LATE HERE, STILL PAYING OTHERS. Here 100 a week, was 900; another borrower 300, was 300"]
+    assert found["B03"]["fading_payers_and_our_other_borrowers"][0].startswith("Water Office: pays no other borrower")
+    assert LATE in found["B01"] and LATE not in found["B03"]
     assert found["B02"]["customers_who_also_borrow_here"] == ["Mender: 300 a week, was 300; the bank registered security on it in week 2"]
     assert depended_on(books, names, {"B01", "B02", "B03"}) == {"B01"} and depended_on(books, names, {"B01", "B03"}) == set()
+
+
+def test_a_payer_that_pays_everyone_less_is_called_weak_and_not_late():
+    from desk.facts import LATE, WEAK, links
+    fades = lambda full: [f"{w}|in|Office|{full if w < 1 else full // 5}" for w in range(-7, 5)]
+    found = links({"B01": fades(900), "B02": fades(400)}, {"B01": "One", "B02": "Two"}, {"B01", "B02"})
+    assert WEAK in found["B01"] and LATE not in found["B01"]

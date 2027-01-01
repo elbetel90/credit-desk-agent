@@ -160,6 +160,9 @@ def year(history: Any, statement: Any, week: int, drawn: int, waiting: int = 0) 
     return out
 
 
+LATE, WEAK = "late_rather_than_gone", "payer_weak_everywhere"
+
+
 def links(statements: dict[str, Any], names: dict[str, str], trading: set[str], secured: dict[str, int] | None = None) -> dict[str, dict[str, list[str]]]:
     """Who pays whom among the bank's own borrowers, and whether a payer that fades here still pays the others.
     No analyst sees a borrower's id but its own, so others are called by the name its statement already shows."""
@@ -182,16 +185,28 @@ def links(statements: dict[str, Any], names: dict[str, str], trading: set[str], 
     for b in span:
         buyers = sorted({p for _, way, p, _ in read[b] if way == "in" and p in ids and ids[p] != b})
         sellers = sorted({p for _, way, p, _ in read[b] if way == "out" and p in ids and ids[p] != b})
-        elsewhere = []
+        elsewhere, fell, late, weak = [], 0, 0, 0
         for party, (now, was) in fading(statements[b]).items():
             if party in ids:
                 continue
             seen = [pace(o, "in", party) for o in span if o != b and any(p == party and way == "in" for _, way, p, _ in read[o])]
-            elsewhere.append(f"{party}: {now} a week here, was {was}; " + (", ".join(f"pays another borrower {n}, was {w}" for n, w in seen)
-                                                                           or "pays no other borrower of this bank"))
+            fell += was - now
+            if not seen:
+                state = "pays no other borrower of this bank, so nothing shows whether it is late or gone"
+            elif any(n > 0 and n >= FADING * w for n, w in seen):
+                state = "LATE HERE, STILL PAYING OTHERS"
+                late += was - now
+            else:
+                weak += was - now
+                state = "PAYS OTHERS LESS TOO" if any(n for n, _ in seen) else "HAS STOPPED PAYING OTHERS TOO"
+            elsewhere.append(f"{party}: {state}. Here {now} a week, was {was}" + "".join(f"; another borrower {n}, was {w}" for n, w in seen))
         found = {"customers_who_also_borrow_here": [tells(b, p, "in") for p in buyers], "suppliers_who_also_borrow_here": [tells(b, p, "out") for p in sellers],
                  "fading_payers_and_our_other_borrowers": elsewhere}
         out[b] = {k: v for k, v in found.items() if v}
+        if late * 2 > fell:
+            out[b][LATE] = ["Most of the fall in receipts is a payer that still pays others. The account alone does not show that anything broke."]
+        if weak * 2 > fell:
+            out[b][WEAK] = ["Most of the fall in receipts is a payer that pays our other borrowers less too. Still paying a little is no sign that it will recover."]
     return out
 
 
