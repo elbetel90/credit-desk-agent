@@ -14,7 +14,7 @@ import threading
 from pathlib import Path
 from typing import Any, Callable
 
-from . import llm
+from . import llm, wire
 from .actor import Actor
 from .door.__main__ import LOCAL
 from .door.store import Store
@@ -61,6 +61,7 @@ class Worker:
         if not tick:
             return False
         run, seq = tick["session"], tick["seq"]
+        wire.log("week_start", run=run, tick=tick)
         try:
             worked = self._week(run, week_of(tick) or self.store.ordinal(run, seq))
         except Refused as e:
@@ -72,6 +73,7 @@ class Worker:
         except Exception:
             logger.exception("tick %s failed", seq)
             worked = False
+        wire.log("week_end", run=run, seq=seq, worked=worked)
         tries = self._tries[seq] = self._tries.get(seq, 0) + 1
         if worked or tries >= TRIES:
             if not worked:
@@ -110,6 +112,7 @@ def main() -> int:
     except llm.NoKey as e:
         logger.warning("%s: no agent will run, and every limit stays as it is", e)
         model = NoModel()
+    wire.start(LOCAL / "events.jsonl")
     worker = Worker(Store(LOCAL / "front-door.sqlite"), model)
     for s in (signal.SIGINT, signal.SIGTERM):
         signal.signal(s, lambda *_: worker.stopping.set())

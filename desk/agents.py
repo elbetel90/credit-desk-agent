@@ -5,9 +5,11 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 from pathlib import Path
 from typing import Any, Callable
 
+from . import wire
 from .llm import Model, ModelError, SpendLimit
 
 logger = logging.getLogger("desk.agents")
@@ -47,16 +49,22 @@ def ask(model: Model, agent: str, text: str, valid: Callable[[dict[str, Any]], b
     """One answer, tried twice. None means that there is no judgement, and nothing may be read into it."""
     system = (PROMPTS / f"{agent}.md").read_text()
     for _ in range(2):
+        began = time.monotonic()
         try:
-            answer = model.complete(tier=TIERS[agent], system=system, prompt=text).text
+            reply = model.complete(tier=TIERS[agent], system=system, prompt=text)
+            answer = reply.text
+            wire.log("model", agent=agent, model=reply.model, seconds=round(time.monotonic() - began, 1), system=system,
+                     prompt=text, answer=answer)
             found = json.loads(answer[answer.index("{"):answer.rindex("}") + 1])
             if valid(found):
                 return found
             logger.warning("%s: answer has the wrong shape", agent)
         except SpendLimit as e:
+            wire.log("model_failed", agent=agent, why=str(e))
             logger.error("%s: %s", agent, e)
             return None
         except (ModelError, ValueError) as e:
+            wire.log("model_failed", agent=agent, why=f"{type(e).__name__}: {e}")
             logger.warning("%s: %s", agent, type(e).__name__)
     return None
 

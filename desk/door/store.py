@@ -59,6 +59,13 @@ class Store:
         with self.transaction() as db:
             db.execute("UPDATE events SET done = 1 WHERE seq = ?", (seq,))
 
+    def worked(self, run_id: str, event_id: str) -> bool:
+        """Whether this tick's work is finished, or there will be none."""
+        with self.transaction() as db:
+            row = db.execute("SELECT e.done, s.stopped FROM events e LEFT JOIN sessions s ON s.id = e.session "
+                             "WHERE e.session = ? AND e.id = ?", (run_id, event_id)).fetchone()
+        return bool(row and (row["done"] or row["stopped"]))
+
     def ordinal(self, run_id: str, seq: int) -> int:
         """Which of its run's events this one is, counted from 1. The same after a restart."""
         with self.transaction() as db:

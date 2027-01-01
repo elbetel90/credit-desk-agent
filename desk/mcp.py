@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from . import __version__
+from . import __version__, wire
 
 PROTOCOL = "2025-06-18"
 
@@ -147,7 +147,16 @@ def unwrap(body: Any, wrong: bool) -> tuple[Any, bool]:
 
 
 class DeskClient(McpClient):
-    """The run's desk tools: the same client, with the answers unwrapped."""
+    """The run's desk tools: the same client, with the answers unwrapped and every exchange logged as it came."""
+
+    def _rpc(self, method: str, params: dict[str, Any], timeout: float) -> Any:
+        try:
+            result = super()._rpc(method, params, timeout)
+        except McpError as e:
+            wire.log("desk", method=method, params=params, error=str(e))
+            raise
+        wire.log("desk", method=method, params=params, result=result)
+        return result
 
     def ask(self, tool: str, arguments: dict[str, Any], timeout: float = 30) -> tuple[Any, bool]:
         return unwrap(*super().ask(tool, arguments, timeout))

@@ -58,7 +58,8 @@ def run_week(number: int, reader: Reader, actor: Actor, memory: Memory, model: M
     """False when the desk could not be read, so that the week is tried again."""
     reader.open()
     if number > LAST_WEEK:  # only to record who stopped trading; there is nothing left to decide
-        return reader.call(number, "credit_read_desk")[1]
+        reader.call(number, "credit_read_desk")
+        return True  # an ended run refuses this, and trying again would only hold up the next run
     week = reader.read_week(number)
     if "desk" in week.missing:
         return False
@@ -99,7 +100,7 @@ def _judge(week: Week, names: list[str], memory: Memory, model: Model, lessons: 
             memory.keep(name, week.number, found)
         return name, found or before
 
-    with ThreadPoolExecutor(max_workers=5) as pool:
+    with ThreadPoolExecutor(max_workers=10) as pool:
         return {name: found for name, found in pool.map(one, sorted(names)) if found}
 
 
