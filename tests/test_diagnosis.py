@@ -64,3 +64,22 @@ def test_what_the_desk_itself_says_of_lots_and_prices_is_read():
 
 def test_what_cannot_be_read_shows_no_trouble():
     assert not read(None, None, 2).told()
+
+
+def test_a_payer_that_came_back_counts_at_its_usual_sum():
+    paid = lambda w: 200 if w < -3 else 20 if w < 5 else 1_200 if w == 5 else 200
+    for week in (6, 7):
+        assert read(listed(*TRADE, ("in", "Bureau", paid), last=week), None, week).pays["Bureau"].level == 200
+
+
+def test_an_advance_for_the_season_is_read_from_the_account():
+    season = lambda ahead: read(listed(*TRADE, ("out", "Growers", lambda w: 2_000 if -46 <= w < -43 else 0), ("in", "Buyer", lambda w: 2_300 if -40 <= w < -37 else ahead if w == 0 else 0)), None, 2)
+    assert season(800).advance and not season(0).advance
+    assert any("paid an advance" in s for s in season(800).told())
+
+
+def test_a_payer_that_is_silent_is_gone_whatever_is_said_of_timing():
+    mine = listed(*TRADE, ("in", "Bureau", lambda w: 200 if w < -3 else 0))
+    signs = {"B01": read(mine, None, 2)}
+    tell_apart(signs, {"B01": mine}, 2, {"B01": {"cause": "timing"}})
+    assert signs["B01"].slowed["Bureau"].kind == GONE and signs["B01"].slowed["Bureau"].back <= 0.1

@@ -66,3 +66,8 @@ def test_one_payer_is_late_or_gone_for_everyone_it_pays():
     late = lambda: firm(pays={}, slowed={"Bureau": Slowed(LATE, 40, 100, 240, 0.5, 80, -2)})
     cases = outcomes({"B01": late(), "B02": late()}, 2)
     assert all(c.get(("B01", "Bureau")) == c.get(("B02", "Bureau")) for c in cases) and 0 < sum(bool(c) for c in cases) < len(cases)
+
+
+def test_lending_more_does_not_make_a_borrower_look_able_to_repay():
+    small, large = still(B01=firm(pays={"Shops": 85.0}, limit=90_000)), still(B01=firm(pays={"Shops": 85.0}, limit=90_000, drawn=8_000))
+    assert small.lost == large.lost == {"B01"}

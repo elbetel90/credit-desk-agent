@@ -61,7 +61,38 @@ def test_new_trade_is_offered_a_step_only_when_a_main_customer_is_lost():
     _new_trade(left, 1_600, {"proof": "early"}, [2], 3)
     assert left.works > 0.5 and left.wait == 3
     _new_trade(left, 1_600, {"proof": "none"}, [2], 5)
-    assert left.works < 0.5
+    assert left.venture == 0  # its account had the time to show new trade, and did not: no more money for it
     sound = firm()
     _new_trade(sound, 1_600, {}, [], 2)
     assert not sound.venture
+
+
+def exporter(**over):
+    return firm(limit=1_300, drawn=800, lots={2: 1_000, 3: 1_000, 4: 1_000}, committed=True, worth=900, **over)
+
+
+def test_lots_a_buyer_paid_towards_get_idle_funds_even_for_a_small_gain():
+    plan = planner(9_000, B01=exporter(), B02=firm(drawn=5_000, limit=5_200, opening=5_200)).best()
+    assert plan.limits["B01"] >= 800 + 1_300 and plan.limits["B02"] == 5_200
+
+
+def test_without_idle_funds_or_a_buyer_lots_get_nothing():
+    other = lambda: firm(drawn=5_000, limit=5_200, opening=5_200)
+    assert planner(6_500, B01=exporter(), B02=other()).best().limits["B01"] <= 1_500
+    unproven = exporter()
+    unproven.committed = False
+    assert planner(9_000, B01=unproven, B02=other()).best().limits["B01"] == 1_300
+
+
+def test_one_that_buys_in_whole_lots_keeps_room_for_the_next_one():
+    mill = firm(limit=2_600, drawn=1_500, opening=2_600)
+    mill.signs.whole.add("Goods")
+    mill.signs.costs["Goods"].level, mill.signs.pays["Shops"].level = 1_000, 1_000
+    waits = firm(pays={}, slowed={"Bureau": Slowed(LATE, 20, 100, 240, 0.95, 40, 0)}, worth=5_000)
+    assert planner(3_500, B01=mill, B02=waits).best().limits["B01"] >= 2_100
+
+
+def test_nobody_is_offered_far_more_than_it_asked_for():
+    sinking = lambda asked: firm(pays={"Shops": 40.0}, worth=9_000, asked=asked)
+    assert planner(9_000, week=11, B01=sinking(0)).best().limits["B01"] <= 1_250
+    assert planner(9_000, week=11, B01=sinking(1_500)).best().limits["B01"] <= 1_500

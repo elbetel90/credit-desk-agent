@@ -27,6 +27,7 @@ LAST_WEEK = 13  # a tick after it says the book has been valued
 RISKY_INCREASE_PCT, WEAK_CHANCE = 10, 30
 CUSHION_PCT = 5  # provisional: added to what it has to draw, so that a whole lot does not miss by a little
 LEFT_PCT = 20  # provisional: a customer that leaves has to have been this part of the receipts before new trade is paid for
+LIKELY_LOST = 50  # chance in a hundred of stopping, as planned, from which the allocator gives no more than the plan does
 JUMP = 15  # provisional: points of chance gained in a week that raise a warning
 
 
@@ -130,8 +131,9 @@ def _plan(week: Week, desk: gate.Desk | None, judgements: dict[str, Any], comput
                     max(week.number - ended.get(name, week.number), 0))
         if any(words & set(p.lower().split()) for p in a.signs.whole):
             a.dearer = dearer
+        a.asked = asks if isinstance(file, dict) and type(file.get("asks_for")) is int else None
         draws = judged.get("has_to_draw")
-        if a.committed and not a.signs.lots and type(draws) is int and draws > 0:  # proven, and no year before shows it
+        if a.committed and not a.signs.year and not a.signs.lots and type(draws) is int and draws > 0:  # proven, and no year before shows when
             a.signs.lots = {week.number: draws / LOT_ROOM}
         _new_trade(a, asks, judged, tries.get(name, []), week.number)
         accounts[name] = a
@@ -173,14 +175,17 @@ def _tries(memory: Memory) -> dict[str, list[int]]:
 def _new_trade(a: Account, asks: int, judged: dict[str, Any], tries: list[int], week: int) -> None:
     """One that loses a main customer and asks for money to build new trade gets a small first step. What its account shows of
     that step decides about the next: one in two such stories was true (closed files 2 and 3)."""
-    lost = sum(was for _, was in a.signs.leaving.values()) + sum(s.usual for s in a.signs.slowed.values() if s.kind == diagnosis.GONE)
+    lost = sum(was for _, was in a.signs.leaving.values())
     trade = sum(f.level for f in a.signs.pays.values()) + lost
     if asks <= a.limit or a.signs.round_trip or a.signs.lots or lost * 100 < LEFT_PCT * trade:
         return
     a.asks, a.venture, a.tried = asks, asks - a.limit, bool(tries)
     if tries:
         shown = judged.get("proof") in ("early", "proven")
-        a.works = 0.9 if shown else 0.5 if week < tries[-1] + 2 else 0.1
+        if not shown and week >= tries[-1] + 2:  # its account had the time to show new trade, and did not
+            a.asks = a.venture = 0
+            return
+        a.works = 0.9 if shown else 0.5
         a.wait = week if shown else tries[-1] + 2
 
 
@@ -416,10 +421,13 @@ def _set_limits(week: Week, desk: gate.Desk, said: dict[str, Any], judgements: d
     """The plan for the book is the proposal. The allocator may change a part of it where the forecast cannot tell the two
     apart, the challenger sees every risky change, and the gate checks the sums."""
     number = week.number
-    asked = []  # (borrower, limit, reason, evidence, proof, whether the challenger has to see it)
-    for name, new, reason, evidence in _proposals(week, desk, said, judgements, actor, memory, planner, plan):
+
+    def sized(name: str, new: int, reason: str, evidence: tuple[str, ...], plan: Plan | None) -> tuple[str, int, str, tuple[str, ...], str, bool]:
+        """(borrower, limit, reason, evidence, proof, whether the challenger has to see it)"""
         old, judged = desk.borrowers[name], judgements.get(name, {})
         proof = judged.get("proof", "none")
+        if planner is not None and name in planner.accounts and planner.accounts[name].signs.advance and planner.accounts[name].signs.lots:
+            proof = "proven"  # the buyer's advance is in its account
         step = planner is not None and name in planner.accounts and planner.accounts[name].venture > 0
         if step and proof == "none":
             proof = "trial"
@@ -433,15 +441,40 @@ def _set_limits(week: Week, desk: gate.Desk, said: dict[str, Any], judgements: d
         risky = new * 100 > old.limit * (100 + RISKY_INCREASE_PCT) or new > old.limit and (
             judged.get("chance_of_stopping", 100) >= WEAK_CHANCE or "warning" in judged)
         # A first step is small and is there to find out, so nothing can prove it yet.
-        asked.append((name, new, reason, evidence, proof, risky and proof != "trial" or gate.harsh(new, old)))
+        return name, new, reason, evidence, proof, risky and proof != "trial" or gate.harsh(new, old)
 
     def challenged(one: tuple[str, int, str, tuple[str, ...], str, bool]) -> dict[str, Any] | None:
         name, new, *_, risky = one
         return agents.challenge(model, name, desk.borrowers[name].limit, new, judgements.get(name), week.statements.get(name), week.pages.get("closed-files"),
                                 week.files.get(name), computed.get(name), actor.visits(number).get(name)) if risky else None
 
-    with ThreadPoolExecutor(max_workers=5) as pool:
-        answers = list(pool.map(challenged, asked))
+    def hear(asked: list) -> list:
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            return list(pool.map(challenged, asked))
+
+    asked = [sized(*one, plan) for one in _proposals(week, desk, said, judgements, actor, memory, planner, plan)]
+    answers = hear(asked)
+    planned = dict(plan.limits) if plan else {}
+    turned_down = {one[0] for one, answer in zip(asked, answers) if one[5] and one[1] > desk.borrowers[one[0]].limit and not (answer and answer["agree"])}
+    if planner and plan and turned_down:
+        # The funds of a raise that was turned down go to the next best use, and do not lie idle for a week.
+        planner.refused |= turned_down
+        second = planner.best()
+        memory.note(number, "plan_again", {"without": sorted(turned_down)}, {"limits": second.limits, "worth": round(second.value)})
+        done = {one[0]: one[1] for one in asked}
+        more = [n for n in second.order if n not in turned_down and second.limits[n] > max(done.get(n, 0), desk.borrowers[n].limit)]
+        extra = [sized(n, second.limits[n], "Raised with the funds of a raise that the challenger turned down.", ("computed: the plan and the signs in its statement",), second) for n in more]
+        extra = [one for one in extra if one[1] > done.get(one[0], 0)]
+        for one, answer in zip(extra, hear(extra)):
+            if one[5] and not (answer and answer["agree"]):
+                continue  # what was agreed to before stays
+            at = next((i for i, before in enumerate(asked) if before[0] == one[0]), None)
+            if at is not None:
+                asked[at], answers[at] = one, answer
+            else:
+                asked.append(one)
+                answers.append(answer)
+            planned[one[0]] = max(planned.get(one[0], 0), one[1])
     moves = []
     for (name, new, reason, evidence, proof, risky), answer in zip(asked, answers):
         judged, old, agreed = judgements.get(name, {}), desk.borrowers[name], bool(answer and answer["agree"])
@@ -450,7 +483,7 @@ def _set_limits(week: Week, desk: gate.Desk, said: dict[str, Any], judgements: d
             continue
         moves.append(gate.Limit(name, new, reason, evidence, agreed, judged.get("chance_of_stopping"), bool(judged.get("failing")), proof,
                                 max(judged.get("needed_limit") or 0, new), idle=old.drawn <= new < old.limit,
-                                planned=bool(plan and new <= plan.limits.get(name, 0))))
+                                planned=bool(plan and new <= planned.get(name, 0))))
     allowed, refused = gate.check_limits(desk, moves, policy, harsh_left)
     for move, why in refused:
         actor.refusal(number, LIMIT, asdict(move), why)
@@ -499,11 +532,14 @@ def _proposals(week: Week, desk: gate.Desk, said: dict[str, Any], judgements: di
             other, room = item["limit"], desk.funds - sum(gate.exposure(plan.limits.get(n, 0), b.drawn) for n, b in desk.borrowers.items())
             fits = other - new <= max(room, 0)
             loss = -planner.differs(plan, name, other) if fits and other >= old.drawn else None
-            if loss is not None and loss < planner.clear(name) and other >= min(new, old.limit) and not new < old.limit < other:
+            feeds = other > max(new, old.limit) and plan.stops[name] >= LIKELY_LOST  # new money for one that is likely to stop
+            account = planner.accounts[name]
+            part = account.committed and bool(account.signs.lots) and old.drawn < other < new  # part of a lot buys nothing
+            if loss is not None and not feeds and not part and loss < planner.clear(name) and other >= min(new, old.limit) and not new < old.limit < other:
                 new, reason, evidence = other, item["reason"], tuple(map(str, item["evidence"]))
             else:
                 memory.note(number, f"corrected:{LIMIT}", {"borrower": name, "limit": other, "reason": item["reason"]},
-                            f"{other} to {new}: " + ("it does not fit within the funds" if not fits else "under what is drawn" if other < old.drawn else "a cut that the plan does not make" if other < min(new, old.limit) else f"the plan is worth {loss} more"))
+                            f"{other} to {new}: " + ("it does not fit within the funds" if not fits else "under what is drawn" if other < old.drawn else "no new money for one that is likely to stop" if feeds else "it does not hold the whole lot" if part else "a cut that the plan does not make" if other < min(new, old.limit) else f"the plan is worth {loss} more"))
         elif item:
             reason, evidence = item["reason"], tuple(map(str, item["evidence"]))
         found.append((name, new, reason, evidence))

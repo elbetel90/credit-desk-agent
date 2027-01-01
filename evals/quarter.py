@@ -41,7 +41,7 @@ borrowers that stop trading, plus the worth of each one that still trades with u
 have sold at a profit is worth a third. Funds: an open limit uses its amount, or what is drawn where that is higher.
 What a stopped borrower owes stays used for twelve weeks. While the desk is over its funds no limit can be raised.
 A borrower short of money first keeps suppliers waiting, up to an eighth of its opening limit, then goes over its limit. After five weeks
-over it stops trading. Other bills are paid even when that takes it over. Crops for export are bought in whole lots: one that does not fit is skipped.
+over it stops trading. Other bills are paid even when that takes it over. Crops for export and seed oil are bought in whole lots: one that does not fit is skipped.
 Registering security, or a limit under what is drawn, is a harsh step. Interest is 0.35% a week."""
 
 
@@ -73,6 +73,8 @@ class Firm:
     brings: float = 0.0
     spent: list[tuple[int, float]] = field(default_factory=list)
     circle: float = 0  # goes out to and comes back from one partner each week
+    mill: float = 0  # one lot of seed oil bought every week, when it fits; sold the week after
+    missed: list[int] = field(default_factory=list)
     elsewhere: str = ""  # an authority that pays it a little, every other week, as long as it pays anyone
     id: str = ""
     name: str = ""
@@ -139,6 +141,9 @@ class Quarter:
                           int(sales * 15), drift=sales * 0.008, broken=True, circle=sales * 1.05))
         sales = size(1700, 1900)
         firms.append(Firm("baker", int(sales * 3.1), sales * 3.1 * d.uniform(0.85, 0.89), size(3200, 3900), {"Cafes": sales}, sales * d.uniform(0.975, 1.0)))
+        lot = size(1300, 1600)
+        firms.append(Firm("mill", int(lot * 3.9), lot * 3.9 * d.uniform(0.85, 0.9), size(3200, 3900), {"Shops": lot * 0.22}, lot * 0.33, "Sales up. Asks for more to keep up with orders.",
+                          "Presses at full capacity.", int(lot * 6.6), mill=lot))
         self.alive = alive
         return firms
 
@@ -162,6 +167,10 @@ class Quarter:
                 money += self._row(f, week, "in", f.payer, due)
             if f.elsewhere and week % 2 == 0 and (week < -3 or self.alive[f.elsewhere]):
                 money += self._row(f, week, "in", f"{f.elsewhere.title()} authority", 75)
+            if f.mill and week - 1 not in f.missed:
+                money += self._row(f, week, "in", "Wholesale buyers", f.mill * self.draw.uniform(1.10, 1.14))
+            if f.mill and past:
+                self._row(f, week, "out", "Seed oil", f.mill * self.draw.uniform(0.97, 1.03))
             gone = 0.0
             if f.leaves:
                 now = f.left * max(1 - (week + 59) / 62, 0)
@@ -205,6 +214,11 @@ class Quarter:
                     f.bought.append(week)
                 elif f.paid_for:  # one that nobody had paid towards was no loss
                     f.skipped += 1
+            if f.mill:
+                if need + f.mill <= f.limit:
+                    need += self._row(f, week, "out", "Seed oil", f.mill)
+                else:
+                    f.missed.append(week)
             if week - 7 in f.bought:
                 need -= self._row(f, week, "in", "Foreign buyer", f.lot * (1.19 if f.paid_for else 0.8))
             used = sum(n for _, n in f.spent)
@@ -217,7 +231,7 @@ class Quarter:
             for seller in self.firms:  # who has to wait
                 if f.name in seller.sells:
                     seller.unpaid += max(f.waiting - before, 0) * 0.65
-            f.last_net, f.drawn = out - money, need - f.waiting
+            f.last_net, f.drawn = out - money + (f.mill if f.mill else 0), need - f.waiting
             f.over = f.over + 1 if f.drawn > f.limit else 0
             self.earned += 0.0035 * f.drawn
             if f.over >= 5:
@@ -239,7 +253,7 @@ class Quarter:
                 back = 0.38 - 0.02 * max((f.stopped or VALUED) - 4, 0) + (0.1 if f.shunned else 0)
                 total -= f.drawn * (1 - max(back, 0.12))
             else:
-                total += f.worth * (1 - 2 / 3 * f.skipped / f.lots if f.lots else 1)
+                total += f.worth * (1 - 2 / 3 * (f.skipped / f.lots if f.lots else len(f.missed) / VALUED))
         return round(total)
 
     # What the desk answers
@@ -342,7 +356,7 @@ def compare(job: tuple[int, str]) -> tuple[int, str, int, int, str]:
     seed, mood = job
     (ours, memory), still = play(seed, mood), play(seed, "nothing")[0]
     shutil.rmtree(memory.path.parent)
-    who = lambda q: ", ".join(f"{f.kind} {f.stopped or 'over'}" for f in q.firms if f.stopped or f.over) + f"; lots skipped {sum(f.skipped for f in q.firms)}"
+    who = lambda q: ", ".join(f"{f.kind} {f.stopped or 'over'}" for f in q.firms if f.stopped or f.over) + f"; lots skipped {sum(f.skipped for f in q.firms)}, by the mill {sum(len(f.missed) for f in q.firms)}"
     return seed, mood, ours.value(), still.value(), f"stopped [{who(ours)}] and without us [{who(still)}]"
 
 

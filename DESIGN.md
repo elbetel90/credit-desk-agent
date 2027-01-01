@@ -1,6 +1,6 @@
 # Credit desk: design
 
-Status: ten practice runs, all scored 0. The diagnosis and the plan below were built from what they showed and have not yet been in a run.
+Status: eleven practice runs, all scored 0. The last one used the plan below; what it got wrong (purchases) is changed since and has not yet been in a run.
 
 ## Rule of the design
 
@@ -72,13 +72,20 @@ outside the account (visit, file, market) can nearly rule it out.
 
 - a loss is charged also to those who live on the borrower's payments, and one that cannot repay at the end counts as lost
 - what a sound borrower will still need is never lent out, because a desk over its funds cannot give it back
-- a borrower that loses its customer may get a small first step (`trial`) towards new trade; the next one comes only when the account shows receipts
+- the question for each borrower is what it has to buy next, when that comes back, and what happens if it cannot: the lots of a season are
+  funded in their weeks when the buyer's advance is in the account, and no longer after the last one; one that buys in whole lots every week keeps room for the next
+- nobody is offered more than it asked for, or than 1.25 times its opening limit when it asked for nothing (provisional)
+- funds that lie idle may pay for such lots also when the gain is small, if no outcome is the worse for it
+- the funds of a raise that the challenger turns down go to the next best use in the same week
+- a payer that came back counts at its usual sum; one that sends nothing at all is gone (0 of 4 in our runs returned, against 6 of 16 that still sent a little)
+- a borrower that loses its customer may get a small first step (`trial`) towards new trade; the next one comes only when the account shows receipts, and none after two weeks without
 - if no plan is clearly better than doing nothing (2% of what is drawn), every limit stays
 
-What it is worth. On the three saved runs with a full year of statements, the error (Brier) for who stops was 0.014 in week 1, 0.047 in week 2 and 0.012 in week 4.
-It was tuned on those runs, so expect worse on a new book. `python -m evals.quarter` plays whole quarters on an invented desk, each beside the same quarter left alone.
-On 20 books not used to build it (seeds 300-309 and 400-409), it beat doing nothing in 20 of 20 with fair judgement and in 19 of 20 when the analyst calls every
-short borrower lost. The book still ends below its opening worth there, and that desk was written by us from the same runs: this is no proof of a score.
+What it is worth. On the eleventh run, which it was not tuned on, the forecast of week 2 named the two borrowers that stopped in week 7 and one of the two that stopped in
+week 12; in week 6 it had all four. `python -m evals.quarter` plays whole quarters on an invented desk, each beside the same quarter left alone.
+On 12 new books with fair judgement it beat doing nothing in 10 (about -13,800 a book against -17,000). Against the version before the change for
+purchases the difference is -113 a book, give or take 990: no gain that can be told from chance. Whether one borrower lives through the wait for a late
+payer often hangs on a few hundred of room, and moves a single book by up to 9,000. That desk was written by us from the same runs: this is no proof of a score.
 
 ## Memory
 

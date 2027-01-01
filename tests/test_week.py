@@ -260,3 +260,10 @@ def test_the_allocator_alone_takes_no_room_that_the_plan_leaves(quarter):
     desk, memory = quarter(Script({"limits": [limit("B01", 600)]}, cause="lasting", chance_of_stopping=90))
     assert desk.limits["B01"] == 1000
     assert any("a cut that the plan does not make" in str(r["body"]) for r in memory.journal() if r["tool"].startswith("corrected"))
+
+
+def test_the_funds_of_a_raise_that_was_turned_down_go_to_the_next_best_use():
+    from test_plan import exporter, firm, planner
+    plan = planner(9_000, B01=exporter(), B02=firm(drawn=5_000, limit=5_200, opening=5_200))
+    plan.refused.add("B01")
+    assert plan.best().limits["B01"] == 1_300  # no second try for the one that was turned down
