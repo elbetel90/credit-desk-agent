@@ -12,8 +12,8 @@ Agents judge. Code reads, checks and acts. No model holds a tool that changes th
 tick -> controller: store it, skip if already worked
      -> reader (code): desk, files, statements, pages -> figures per borrower
      -> analysts (10, in parallel): one judgement per borrower
-     -> allocator: proposed limits, security, visits
-     -> officer visits (code sends them) -> analyst again for visited borrowers -> allocator again
+     -> officer visits (code picks: unseen first, riskiest first) -> analyst again for visited borrowers
+     -> allocator: proposed limits and security
      -> challenger: harsh steps, increases over 10%, any increase at a 30% or higher chance of stopping
      -> gate (code): funds, single-borrower/group limit, move size
      -> actor (code): a limit for every borrower (held if nothing passed), security, the outlook when due
@@ -25,15 +25,15 @@ tick -> controller: store it, skip if already worked
 | Agent | Job | Tools | Model |
 |---|---|---|---|
 | Analyst, one call per borrower | Is the money moving? Can it repay? Chance it stops trading; what would change that view | none | Haiku 5.5 |
-| Allocator, one call | Divide the funds: limits, security, visits, outlooks | none | GLM 5.4 |
+| Allocator, one call | Divide the funds: limits and security | none | GLM 5.4 |
 | Challenger, only when triggered | Find evidence against a move; spot lending that only keeps a failing business alive | none | GLM 5.4 |
 
 ## Context
 
 | Agent | Enters | Source | Budget (tokens) | Kept out |
 |---|---|---|---|---|
-| Analyst | Borrower file; figures computed from its statement; raw last 6 weeks; its visit notes; its memory record; handbook rules that apply; lessons | file, statement, officer, memory | 5,000 | Other borrowers, funds, its requested amount where possible |
-| Allocator | Ten judgements; trade and group links; funds, limits, drawn; market summary; last week's decisions; requests | analysts, desk, market page | 7,000 | Raw statements and files |
+| Analyst | Borrower file; figures computed from its statement; raw last 6 weeks; its visit notes; its memory record; handbook rules that apply; lessons | file, statement, officer, memory, closed files, market | 6,000 | Other borrowers, funds, its requested amount where possible |
+| Allocator | Ten judgements; trade and group links; funds, limits, drawn; market summary; last week's decisions; requests; closed files | analysts, desk, market and closed-files pages | 7,000 | Raw statements and files |
 | Challenger | The proposed move, its judgement, that borrower's figures, matching closed cases | allocator, statement, closed files | 4,000 | The allocator's reasoning, so it judges afresh |
 
 Each analyst returns a fixed shape: `verdict, chance_of_stopping, evidence[] (record and week), contradictions[],
@@ -66,7 +66,9 @@ Code refuses, and records the refusal:
   needs the challenger to agree
 - more than two visits in a week
 - a borrower or group using more than the central bank's limit: unused room is taken back
-- unused room for a borrower likely to stop for a lasting cause (60% or more, provisional)
+- unused room for a borrower likely to stop for a lasting cause (60% or more, provisional), beyond what it has needed lately
+- any cut for a borrower without that cause and chance: being over funds stops increases, not trade
+- a cut below the most a borrower has needed in the last eight weeks, worked back from its statement
 - more than two harsh steps in four weeks, counting security (provisional; more would cut the desk's funds)
 - a move on a borrower that stopped trading; security that is already registered
 - a limit with no reason, or a reason that cites no record

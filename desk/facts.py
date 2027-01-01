@@ -32,6 +32,20 @@ def rows(statement: Any) -> list[tuple[int, str, str, int]]:
     return found
 
 
+def recent_need(statement: Any, week: int, drawn: int, waiting: int = 0, back: int = 8) -> int:
+    """The most a borrower has needed lately: what it draws and owes suppliers now, or what it drew in one of the
+    last weeks. The drawn amount moves by each week's money out less money in, so earlier amounts follow from now's."""
+    net: dict[int, int] = defaultdict(int)
+    for at, way, _, amount in rows(statement):
+        if week - back <= at < week:
+            net[at] += amount if way == "out" else -amount
+    most, was = drawn + waiting, drawn
+    for at in sorted(net, reverse=True):
+        was -= net[at]
+        most = max(most, was)
+    return most
+
+
 def facts(statement: Any, limit: int | None = None, drawn: int | None = None) -> dict[str, Any]:
     """Empty when there are too few weeks to compare."""
     found = rows(statement)

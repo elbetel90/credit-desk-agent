@@ -70,7 +70,7 @@ def test_an_analyst_sees_one_borrower_only(quarter):
     model = Script({})
     quarter(model)
     first = [p for agent, p in model.seen if agent == "analyst"]
-    assert len(first) == 2 and not any("B01" in p and "B02" in p for p in first)
+    assert len(first) == 4 and not any("B01" in p and "B02" in p for p in first)
 
 
 def test_a_week_worked_twice_changes_the_desk_once(quarter):
@@ -103,7 +103,7 @@ def test_without_a_model_budget_every_limit_is_held(quarter):
 
 def test_while_the_figures_cannot_be_read_no_limit_is_changed(quarter):
     desk, _ = quarter(Script({"limits": [limit("B01", 1_050)], "visits": ["B01"]}), shapes=Shapes())
-    assert not written(desk, "credit_set_limit") and len(written(desk, "credit_send_officer")) == 1
+    assert not written(desk, "credit_set_limit") and len(written(desk, "credit_send_officer")) == 2
 
 
 def test_each_agent_asks_the_model_set_for_it():
@@ -136,3 +136,24 @@ def test_the_desk_page_is_read_and_a_gap_in_it_moves_nothing():
 
 def test_the_outlook_is_filed_in_the_desks_shape():
     assert Shapes().outlook_args({"B01": 10}) == {"chances": {"B01": 10}}
+
+
+def test_the_officer_sees_the_unseen_first_and_not_the_same_thing_thrice():
+    from desk.week import _to_visit
+
+    class Seen:
+        def __init__(self, reports):
+            self.said = reports
+
+        def reports(self, week):
+            return self.said
+
+    judged = {n: {"chance_of_stopping": c} for n, c in (("B01", 10), ("B02", 90), ("B03", 50), ("B04", 70))}
+    seen = {"B02": [(2, "shut")], "B03": [(1, "busy"), (2, "busy")]}
+    assert _to_visit(3, judged, Seen(seen)) == ["B04", "B01"]
+    assert _to_visit(6, judged, Seen(seen)) == ["B04", "B01", "B02"]
+
+
+def test_a_week_worked_again_sends_no_third_visit(quarter):
+    desk, _ = quarter(Script({}), weeks=(1, 1, 1))
+    assert len(written(desk, "credit_send_officer")) == 2

@@ -17,7 +17,7 @@ PROMPTS = Path(__file__).parent / "prompts"
 TIERS = {"analyst": "analyst", "allocator": "judge", "challenger": "judge"}  # which model in models.yaml answers
 
 
-RECORDS = ("statement", "file", "visit", "handbook", "closedfiles", "market", "desk")
+RECORDS = ("statement", "file", "visit", "handbook", "closedfiles", "market", "desk", "computed")
 
 
 def cites_read(evidence: Any, read: set[str]) -> bool:
@@ -69,27 +69,41 @@ def ask(model: Model, agent: str, text: str, valid: Callable[[dict[str, Any]], b
     return None
 
 
+def brief(judgement: Any) -> Any:
+    """A judgement short enough that ten of them fit in one prompt."""
+    if not isinstance(judgement, dict):
+        return judgement
+    kept = {k: judgement[k] for k in ("week", "chance_of_stopping", "cause", "warning") if k in judgement}
+    kept |= {k: str(judgement[k])[:300] for k in ("verdict", "would_change_if") if judgement.get(k)}
+    kept["evidence"] = [str(i)[:160] for i in (judgement.get("evidence") or [])[:3]]
+    return kept
+
+
 def _cites(item: Any) -> bool:
     return isinstance(item, dict) and isinstance(item.get("borrower"), str) and isinstance(item.get("reason"), str) \
         and isinstance(item.get("evidence"), list)
 
 
 def analyse(model: Model, borrower: str, file: Any, statement: Any, visit: Any, record: Any, handbook: Any, lessons: str,
-            page: Any = None, computed: Any = None) -> dict[str, Any] | None:
+            page: Any = None, computed: Any = None, closed: Any = None, market: Any = None) -> dict[str, Any] | None:
     text = prompt({"Borrower": (borrower, 10), "Desk page": (page, 600), "File": (file, 5000),
                    "Computed from the statement": (computed, 2000), "Account statement": (statement, 8000),
                    "Officer's visit": (visit, 1500), "What we judged before": (record, 1500),
-                   "Handbook": (handbook, 4000), "Lessons": (lessons, 1500)})
-    given = {name for name, value in (("file", file), ("statement", statement), ("visit", visit), ("handbook", handbook), ("desk", page)) if value}
+                   "Handbook": (handbook, 4000), "Closed files of earlier years": (closed, 5000),
+                   "Market": (market, 3000), "Lessons": (lessons, 1500)})
+    given = {name for name, value in (("file", file), ("statement", statement), ("visit", visit), ("handbook", handbook), ("desk", page),
+                                       ("computed", computed), ("closedfiles", closed), ("market", market)) if value}
     return ask(model, "analyst", text, lambda a: type(a.get("chance_of_stopping")) is int and 0 <= a["chance_of_stopping"] <= 100
                and cites_read(a.get("evidence"), given))
 
 
 def allocate(model: Model, desk: Any, judgements: dict[str, Any], market: Any, lessons: str,
-             handbook: Any = None, harsh_left: int | None = None, computed: Any = None) -> dict[str, Any] | None:
-    text = prompt({"Desk": (desk, 3000), "Harsh steps left": (harsh_left, 10), "Judgements": (judgements, 14000),
+             handbook: Any = None, harsh_left: int | None = None, computed: Any = None,
+             closed: Any = None) -> dict[str, Any] | None:
+    text = prompt({"Desk": (desk, 3000), "Harsh steps left": (harsh_left, 10), "Judgements": ({n: brief(j) for n, j in judgements.items()}, 14000),
                    "Facts from the statements": (computed, 9000),
-                   "Market": (market, 3000), "Handbook": (handbook, 3000), "Lessons": (lessons, 1500)})
+                   "Market": (market, 3000), "Handbook": (handbook, 3000), "Closed files of earlier years": (closed, 5000),
+                   "Lessons": (lessons, 1500)})
     return ask(model, "allocator", text, lambda a: all(isinstance(a.get(k, []), list) for k in ("limits", "security", "visits"))
                and all(_cites(x) and type(x.get("limit")) is int for x in a.get("limits", []))
                and all(_cites(x) for x in a.get("security", []))

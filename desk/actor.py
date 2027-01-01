@@ -69,6 +69,16 @@ class Actor:
                               (VISIT, week)).fetchall()
         return {r["borrower"]: {"week": r["week"], "seen": json.loads(r["body"] or "null")} for r in rows}
 
+    def reports(self, week: int) -> dict[str, list[tuple[int, str]]]:
+        """Every visit so far, by borrower, oldest first: the week and what was seen."""
+        with closing(self.memory.open()) as db:
+            rows = db.execute("SELECT borrower, week, body FROM writes WHERE tool = ? AND state = 'done' AND week <= ? ORDER BY week",
+                              (VISIT, week)).fetchall()
+        found: dict[str, list[tuple[int, str]]] = {}
+        for r in rows:
+            found.setdefault(r["borrower"], []).append((r["week"], r["body"] or ""))
+        return found
+
     def _save(self, key: tuple[int, str, str], args: dict[str, Any], state: str, body: Any = None) -> str:
         with closing(self.memory.open()) as db:
             db.execute("INSERT OR REPLACE INTO writes (week, tool, borrower, args, state, body) VALUES (?,?,?,?,?,?)",
