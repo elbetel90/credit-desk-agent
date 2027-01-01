@@ -98,7 +98,7 @@ Code refuses, and records the refusal:
 - a borrower or group above the central bank's limit (value taken from the handbook and NBE SBB/87)
 - an increase of more than 10% for a borrower whose chance of stopping is 20% or more, or unknown (provisional)
 - evidence that names no record, or one that was not read (this does not prove the record says it)
-- a raise larger than its proof supports: 10% without proof, 25% on first signs to cover a sound business that is short for a time, or for a first step of new trade, and with proof what is needed, at most double in a week (provisional). It is corrected to that size; a harsh step (below drawn and more than 3% under the old limit)
+- a raise larger than its proof supports: 10% without proof, 25% on first signs, to cover a sound business that is short for a time, or for a first step of new trade, and with proof what is needed, at most double in a week (provisional). It is corrected to that size; a harsh step (below drawn and more than 3% under the old limit)
   needs the challenger to agree
 - more than two visits in a week
 - a borrower or group using more than the central bank's limit: unused room is taken back
