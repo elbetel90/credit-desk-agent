@@ -89,7 +89,7 @@ def most(old: Borrower, move: Limit, policy: Policy = Policy()) -> int:
 
 def fund(desk: Desk, moves: list[Limit], keep: dict[str, int], policy: Policy = Policy()) -> list[Limit]:
     """Pays for raises with room that others do not need, the idlest first and no more than is short. `keep` holds
-    what each borrower must be left with; one that is not in it gives nothing. A raise that cannot be paid for
+    what each borrower must be left with, what it needed lately included; one that is not in it gives nothing. A raise that cannot be paid for
     takes nothing from anyone, and the check after this refuses it. Last, while the desk is over its funds, idle room is taken to bring it back inside."""
     limits = {n: b.limit for n, b in desk.borrowers.items()}
     # Only a cut that will be allowed frees anything.
@@ -98,7 +98,7 @@ def fund(desk: Desk, moves: list[Limit], keep: dict[str, int], policy: Policy = 
     raises = [m for m in moves if m.borrower in desk.borrowers and m.limit > desk.borrowers[m.borrower].limit]
     raised = {m.borrower for m in raises}
     used = sum(exposure(limits[n], b.drawn) for n, b in desk.borrowers.items())
-    spare = {n: limits[n] - max(keep[n], b.drawn, b.need, 1) for n, b in desk.borrowers.items() if n in keep and n not in raised and not b.stopped}
+    spare = {n: limits[n] - max(keep[n], b.drawn, 1) for n, b in desk.borrowers.items() if n in keep and n not in raised and not b.stopped}
     spare = {n: max(s, 0) for n, s in spare.items()}
     taken: dict[str, int] = {}
     for move in raises:
@@ -175,7 +175,7 @@ def _refusal(desk: Desk, now: dict[str, int], move: Limit, policy: Policy, seen:
         # A borrower with nothing broken gives up only room it does not need, and only to pay for another's raise.
         if not move.idle and not (move.lasting and move.chance is not None and move.chance >= policy.failing_chance):
             return "cut_without_a_lasting_cause"
-        if move.limit < old.need:
+        if move.limit < old.need and not move.idle:  # for idle room the desk has looked further than the last weeks
             return "below_what_it_recently_needed"
     if exposure(move.limit, old.drawn) <= exposure(old.limit, old.drawn):
         return None  # takes no more of the funds, so it is allowed even when the desk is already over
