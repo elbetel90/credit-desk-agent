@@ -19,7 +19,10 @@ RECORDS = ("statement", "file", "visit", "handbook", "closedfiles", "market", "d
 
 
 def cites_read(evidence: Any, read: set[str]) -> bool:
-    """Every item names a record, and only records that were read. It does not show that the record says so."""
+    """Every item names a record, and only records that were read. It does not show that the record says so.
+    An item that only quotes our own judgement is passed over: something else must then name a record."""
+    if isinstance(evidence, list):
+        evidence = [i for i in evidence if not re.match(r"\s*judge?ment\b", str(i).lower())]
     if not isinstance(evidence, list) or not evidence:
         return False
     for item in evidence:
@@ -64,8 +67,9 @@ def _cites(item: Any) -> bool:
 
 
 def analyse(model: Model, borrower: str, file: Any, statement: Any, visit: Any, record: Any, handbook: Any, lessons: str,
-            page: Any = None) -> dict[str, Any] | None:
-    text = prompt({"Borrower": (borrower, 10), "Desk page": (page, 600), "File": (file, 5000), "Account statement": (statement, 8000),
+            page: Any = None, computed: Any = None) -> dict[str, Any] | None:
+    text = prompt({"Borrower": (borrower, 10), "Desk page": (page, 600), "File": (file, 5000),
+                   "Computed from the statement": (computed, 2000), "Account statement": (statement, 8000),
                    "Officer's visit": (visit, 1500), "What we judged before": (record, 1500),
                    "Handbook": (handbook, 4000), "Lessons": (lessons, 1500)})
     given = {name for name, value in (("file", file), ("statement", statement), ("visit", visit), ("handbook", handbook), ("desk", page)) if value}
@@ -74,8 +78,9 @@ def analyse(model: Model, borrower: str, file: Any, statement: Any, visit: Any, 
 
 
 def allocate(model: Model, desk: Any, judgements: dict[str, Any], market: Any, lessons: str,
-             handbook: Any = None, harsh_left: int | None = None) -> dict[str, Any] | None:
+             handbook: Any = None, harsh_left: int | None = None, computed: Any = None) -> dict[str, Any] | None:
     text = prompt({"Desk": (desk, 3000), "Harsh steps left": (harsh_left, 10), "Judgements": (judgements, 14000),
+                   "Facts from the statements": (computed, 9000),
                    "Market": (market, 3000), "Handbook": (handbook, 3000), "Lessons": (lessons, 1500)})
     return ask(model, "allocator", text, lambda a: all(isinstance(a.get(k, []), list) for k in ("limits", "security", "visits"))
                and all(_cites(x) and type(x.get("limit")) is int for x in a.get("limits", []))
@@ -83,7 +88,9 @@ def allocate(model: Model, desk: Any, judgements: dict[str, Any], market: Any, l
                and all(isinstance(x, str) for x in a.get("visits", [])))
 
 
-def challenge(model: Model, borrower: str, old: int, new: int, judgement: Any, statement: Any, closed: Any) -> dict[str, Any] | None:
+def challenge(model: Model, borrower: str, old: int, new: int, judgement: Any, statement: Any, closed: Any,
+              file: Any = None, computed: Any = None) -> dict[str, Any] | None:
     text = prompt({"Change": (f"{borrower}: limit {old} to {new}", 100), "Judgement": (judgement, 2000),
+                   "File": (file, 2000), "Computed from the statement": (computed, 2000),
                    "Account statement": (statement, 8000), "Closed files of earlier years": (closed, 5000)})
     return ask(model, "challenger", text, lambda a: type(a.get("agree")) is bool)

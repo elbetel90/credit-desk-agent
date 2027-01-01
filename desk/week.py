@@ -13,6 +13,7 @@ from typing import Any, Callable
 
 from . import agents, gate
 from .actor import LIMIT, OUTLOOK, SECURITY, VISIT, Actor
+from .facts import facts
 from .llm import Model
 from .memory import Memory
 from .reader import Reader, Week
@@ -64,29 +65,32 @@ def run_week(number: int, reader: Reader, actor: Actor, memory: Memory, model: M
     desk = shapes.figures(week.desk)
     stopped = {n for n, b in desk.borrowers.items() if b.stopped} if desk else set()
     left = policy.harsh_steps_per_4_weeks - _harsh_steps(memory, number)
-    judgements = _judge(week, list(set(week.files | week.statements) - stopped), memory, model, lessons, {})
-    plan = _allocate(week, judgements, model, lessons, left)
+    computed = {n: facts(s, *((b.limit, b.drawn) if (b := desk and desk.borrowers.get(n)) else ()))
+                for n, s in week.statements.items() if n not in stopped}
+    judgements = _judge(week, list(set(week.files | week.statements) - stopped), memory, model, lessons, actor.visits(number), computed)
+    plan = _allocate(week, judgements, model, lessons, left, computed)
     known = (set(week.files) | set(week.statements) | set(desk.borrowers if desk else ())) - stopped
     if plan.get("visits"):  # a visit or security uses no funds, so it needs only to know the borrower
         seen = _visit(number, known, plan["visits"], actor, memory, policy)
         if seen:
-            judgements |= _judge(week, list(seen), memory, model, lessons, seen)
-            plan = _allocate(week, judgements, model, lessons, left)
+            judgements |= _judge(week, list(seen), memory, model, lessons, actor.visits(number), computed)
+            plan = _allocate(week, judgements, model, lessons, left, computed)
     _secure(week, known, desk, plan, actor, memory, left)
     if desk:
         left = policy.harsh_steps_per_4_weeks - _harsh_steps(memory, number)
-        _set_limits(week, desk, plan, judgements, actor, memory, model, policy, left)
+        _set_limits(week, desk, plan, judgements, actor, memory, model, policy, left, computed)
     if number in OUTLOOK_WEEKS:
         _outlook(number, desk, judgements, actor, shapes)
     return True
 
 
-def _judge(week: Week, names: list[str], memory: Memory, model: Model, lessons: str, visits: dict[str, Any]) -> dict[str, Any]:
+def _judge(week: Week, names: list[str], memory: Memory, model: Model, lessons: str, visits: dict[str, Any],
+           computed: dict[str, Any]) -> dict[str, Any]:
     """One analyst for each borrower, side by side. Without a new judgement the last one stands."""
     def one(name: str) -> tuple[str, Any]:
         before = memory.record(name)
         found = agents.analyse(model, name, week.files.get(name), week.statements.get(name), visits.get(name),
-                               before, week.pages.get("handbook"), lessons, rows(week.desk).get(name))
+                               before, week.pages.get("handbook"), lessons, rows(week.desk).get(name), computed.get(name))
         if found:
             warnings = _warnings(before, found, week.number)
             found = {**found, "warning": "; ".join(warnings)} if warnings else found
@@ -112,11 +116,12 @@ def _warnings(before: dict[str, Any] | None, now: dict[str, Any], week: int) -> 
     return found
 
 
-def _allocate(week: Week, judgements: dict[str, Any], model: Model, lessons: str, harsh_left: int) -> dict[str, Any]:
+def _allocate(week: Week, judgements: dict[str, Any], model: Model, lessons: str, harsh_left: int,
+              computed: dict[str, Any]) -> dict[str, Any]:
     if not judgements:
         return {}
     return agents.allocate(model, week.desk, judgements, week.pages.get("market"), lessons,
-                           week.pages.get("handbook"), max(harsh_left, 0)) or {}
+                           week.pages.get("handbook"), max(harsh_left, 0), computed) or {}
 
 
 def _harsh_steps(memory: Memory, number: int) -> int:
@@ -153,7 +158,7 @@ def _took_harsh_step(memory: Memory, number: int, tool: str, borrower: str, outc
 def _read(week: Week, borrower: str, actor: Actor) -> set[str]:
     """The kinds of record that were read about a borrower this week."""
     read = {"desk"} | {page.replace("-", "") for page in week.pages}
-    read |= {kind for kind, records in (("file", week.files), ("statement", week.statements), ("visit", actor.made(week.number, VISIT))) if borrower in records}
+    read |= {kind for kind, records in (("file", week.files), ("statement", week.statements), ("visit", actor.visits(week.number))) if borrower in records}
     return read
 
 
@@ -172,8 +177,11 @@ def _secure(week: Week, known: set[str], desk: gate.Desk | None, plan: dict[str,
 
 
 def _set_limits(week: Week, desk: gate.Desk, plan: dict[str, Any], judgements: dict[str, Any], actor: Actor,
-                memory: Memory, model: Model, policy: gate.Policy, harsh_left: int) -> None:
+                memory: Memory, model: Model, policy: gate.Policy, harsh_left: int, computed: dict[str, Any]) -> None:
     moves = []
+    decided = {item["borrower"] for item in plan.get("limits", [])}
+    for name in sorted(set(judgements) - decided) if plan else []:
+        actor.refusal(week.number, LIMIT, name, "no_decision")
     for item in plan.get("limits", []):
         name, new = item["borrower"], item["limit"]
         old = desk.borrowers.get(name)
@@ -183,7 +191,8 @@ def _set_limits(week: Week, desk: gate.Desk, plan: dict[str, Any], judgements: d
             risky = new * 100 > old.limit * (100 + RISKY_INCREASE_PCT) or new > old.limit and (
                 judged.get("chance_of_stopping", 100) >= WEAK_CHANCE or "warning" in judged)
             if risky or gate.harsh(new, old):
-                said = agents.challenge(model, name, old.limit, new, judgements.get(name), week.statements.get(name), week.pages.get("closed-files"))
+                said = agents.challenge(model, name, old.limit, new, judgements.get(name), week.statements.get(name), week.pages.get("closed-files"),
+                                        week.files.get(name), computed.get(name))
                 agreed = bool(said and said["agree"])
                 if not agreed:
                     actor.refusal(week.number, LIMIT, item, f"challenger: {said['why'] if said and 'why' in said else 'no answer'}")
@@ -194,6 +203,7 @@ def _set_limits(week: Week, desk: gate.Desk, plan: dict[str, Any], judgements: d
             actor.refusal(week.number, LIMIT, asdict(move), "evidence_names_no_record_we_read")
             continue
         moves.append(move)
+    moves = _close_room(desk, moves, judgements, policy)
     allowed, refused = gate.check_limits(desk, moves, policy, harsh_left)
     for move, why in refused:
         actor.refusal(week.number, LIMIT, asdict(move), why)
@@ -203,10 +213,23 @@ def _set_limits(week: Week, desk: gate.Desk, plan: dict[str, Any], judgements: d
         if name not in moved and not old.stopped:
             verdict = judgements.get(name, {}).get("verdict") or "no judgement this week"
             allowed.append(gate.Limit(name, old.limit, f"Held: {verdict}", tuple(map(str, judgements.get(name, {}).get("evidence") or ["desk figures"]))))
-    for move in allowed:
+    for move in gate.trim_groups(desk, allowed):
         outcome = _write(week.number, LIMIT, move, actor)
         if gate.harsh(move.limit, desk.borrowers[move.borrower]):
             _took_harsh_step(memory, week.number, LIMIT, move.borrower, outcome)
+
+
+def _close_room(desk: gate.Desk, moves: list[gate.Limit], judgements: dict[str, Any], policy: gate.Policy) -> list[gate.Limit]:
+    """A borrower likely to stop for a lasting cause keeps no unused room, whatever the allocator left out."""
+    for name, old in desk.borrowers.items():
+        judged = judgements.get(name, {})
+        if old.stopped or judged.get("cause") != "lasting" or judged.get("chance_of_stopping", 0) < policy.failing_chance:
+            continue
+        if 0 < old.drawn < old.limit and not any(m.borrower == name and m.limit <= old.drawn for m in moves):
+            moves = [m for m in moves if m.borrower != name]
+            moves.append(gate.Limit(name, old.drawn, "Likely to stop for a lasting cause: no unused room is left",
+                                    tuple(map(str, judged["evidence"])), chance=judged["chance_of_stopping"]))
+    return moves
 
 
 def _outlook(number: int, desk: gate.Desk | None, judgements: dict[str, Any], actor: Actor, shapes: Shapes) -> None:

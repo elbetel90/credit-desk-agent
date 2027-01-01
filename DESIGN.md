@@ -65,6 +65,8 @@ Code refuses, and records the refusal:
 - a move larger than the size set in the policy; a harsh step (below drawn and more than 3% under the old limit)
   needs the challenger to agree
 - more than two visits in a week
+- a borrower or group using more than the central bank's limit: unused room is taken back
+- unused room for a borrower likely to stop for a lasting cause (60% or more, provisional)
 - more than two harsh steps in four weeks, counting security (provisional; more would cut the desk's funds)
 - a move on a borrower that stopped trading; security that is already registered
 - a limit with no reason, or a reason that cites no record
