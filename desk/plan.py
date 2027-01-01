@@ -10,12 +10,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .forecast import CLEAR_PCT, HELD, OUTCOMES, Account, End, course, outcomes, play
+from .forecast import CLEAR_PCT, HELD, LOT_ROOM, OUTCOMES, Account, End, course, lump, outcomes, play
 
 PASSES = 2
 CLEAR_BOOK = 0.02  # a plan has to be worth this part of all that is drawn more than doing nothing
 FIRST_LOOK = 12  # outcomes looked at while searching; the plan that is kept is measured on all of them
 ROOM = 1.04  # what is needed may be a little more than forecast
+UNASKED = 1.25  # of the opening limit: cover for a borrower that did not ask
 SURE = 0.8  # covered in this share of the outcomes
 
 
@@ -38,9 +39,11 @@ class Planner:
         self.live = [n for n, a in accounts.items() if not a.stopped]
         self._seen: dict[tuple, float] = {}
         self.known, self.floors = course(accounts, names, week), {}
+        self.refused: set[str] = set()  # no more room for these: a raise was refused, and its funds go to the next best use
 
     def _all(self, caps: dict[str, float] | None, order: list[str], cases: list, secure: frozenset[str] = frozenset()) -> list[End]:
-        return [play(self.accounts, self.names, self.week, c, caps, self.funds if caps is not None else None, order, secure, known=self.known, floors=self.floors) for c in cases]
+        return [play(self.accounts, self.names, self.week, c, caps, self.funds if caps is not None else None, order, secure, known=self.known, floors=self.floors)
+                for c in cases]
 
     def value(self, caps: dict[str, float] | None, order: list[str], cases: list, secure: frozenset[str] = frozenset()) -> float:
         key = (tuple(sorted(caps.items())) if caps is not None else None, tuple(order), len(cases), secure)
@@ -57,7 +60,14 @@ class Planner:
             most = max(max(e.need[n], default=0) for e in free) * ROOM
             usual = sorted(max(e.need[n], default=0) for e in free)[len(free) // 2] * ROOM
             top = self.cap or 1e12
-            found[n] = sorted({max(float(a.drawn), self.floors.get(n, 0)), float(max(a.limit, a.drawn)), min(max(usual, a.drawn), top), min(max(most, a.drawn), top), min((a.drawn + most) / 2, top)})
+            if a.asked is not None:  # nobody is lent far more than it asked for, or than it had when it asked for nothing
+                top = min(top, max(a.asked, a.opening * UNASKED, a.limit, a.drawn))
+            if n in self.refused:
+                top = float(max(a.limit, a.drawn))
+            lots = sorted(a.signs.lots) if a.committed else []
+            room = a.drawn + a.waiting + max(sum(f.level for f in a.signs.costs.values()) - sum(f.level for f in a.signs.pays.values()), 0) * 4
+            steps = {min(max((room + LOT_ROOM * sum(a.signs.lots[w] for w in lots[:k])) * ROOM, a.drawn), top) for k in range(1, len(lots))}
+            found[n] = sorted(steps | {max(float(a.drawn), self.floors.get(n, 0)), float(max(a.limit, a.drawn)), min(max(usual, a.drawn), top), min(max(most, a.drawn), top), min((a.drawn + most) / 2, top)})
         return found
 
     def best(self) -> Plan:
@@ -74,6 +84,10 @@ class Planner:
             if (ill[n] < 0.5 or season) and not a.signs.round_trip:
                 peaks = sorted(max(e.need[n], default=0) for e in free)
                 self.floors[n] = min(peaks[len(peaks) // 2] * ROOM, a.limit) if not a.signs.lots or not a.committed else a.limit
+        for n in self.live:  # whoever goes on trading has to be able to buy what it sells next, also one that earns too little
+            a = self.accounts[n]
+            if lump(a.signs) and sum(n in e.ran_out for e in free) < 0.5 * len(free):
+                self.floors[n] = max(self.floors.get(n, 0), min(a.drawn + a.waiting + lump(a.signs), a.limit))
         self._seen = {}
         choices = self._choices(free)
         kept = {n: float(max(a.limit, a.drawn)) for n, a in self.accounts.items()}
@@ -87,7 +101,11 @@ class Planner:
         for n in [n for n in self.live if self.accounts[n].venture]:
             caps = kept | {m: float(max(self.accounts[m].drawn, 1)) for m in lost} | {n: choices[n][-1]}
             starts.append((caps, [n] + [m for m in sound_first if m != n]))
-        found = [self._climb(caps, order, choices, few) for caps, order in starts]
+        # So are lots that a buyer has paid towards: they need room in their weeks, and the idle room of the others, above its floor, pays.
+        idle = {m: choices[m][0] for m in self.live}
+        for n in [n for n in self.live if self.accounts[n].committed and self.accounts[n].signs.lots]:
+            starts.append((idle | {n: choices[n][-1]}, [n] + [m for m in sound_first if m != n]))
+        found = [self._climb(*start, choices, few) for start in starts]
         caps, order = max(found, key=lambda f: self.value(*f, self.cases))
         now = self.value(caps, order, self.cases)
         for n in self.live:  # room is taken from no one for a gain that is within the error of the forecast
@@ -100,6 +118,14 @@ class Planner:
         limits = self._limits(caps, order, ends)
         if mean(ends) < mean(still) + CLEAR_BOOK * sum(a.drawn for a in self.accounts.values()):
             caps, ends, limits = kept, still, {n: max(self.accounts[n].limit, 1) for n in self.live}
+            # Funds that lie idle may still pay for lots that a buyer has paid towards: a small gain, but a safe one when no outcome is the worse for it.
+            lots = [n for n in self.live if self.accounts[n].committed and self.accounts[n].signs.lots]
+            first = lots + [n for n in order if n not in lots]
+            only = kept | {n: choices[n][-1] for n in lots}
+            safe = self._all(only, first, self.cases) if lots else still
+            if mean(safe) > mean(still) + 1 and all(new.value >= old.value - 1 for new, old in zip(safe, still)):
+                caps, order, ends, found = only, first, safe, self._limits(only, first, safe)
+                limits |= {n: max(found[n], limits[n]) for n in lots}
         return Plan(self.week, caps, order, mean(ends), mean(still), limits,
                     {n: share(ends, n) for n in self.live}, {n: share(still, n) for n in self.live})
 
@@ -145,6 +171,8 @@ class Planner:
         for n in self.live:
             set_to = sorted(e.first.get(n, self.accounts[n].limit) for e in ends)
             found[n] = max(round(set_to[min(int(SURE * len(set_to)), len(set_to) - 1)]), self.accounts[n].drawn, 1)
+            if found[n] <= self.accounts[n].drawn + 1 and self.accounts[n].limit < self.accounts[n].drawn:
+                found[n] = self.accounts[n].limit  # a limit raised to what is drawn already gives it nothing
         used = sum(max(found.get(n, 0), a.drawn) for n, a in self.accounts.items() if not a.stopped or a.stopped_for < HELD)
         for raised in (True, False):
             for n in reversed([n for n in order if n in found]):
@@ -152,4 +180,4 @@ class Planner:
                 if used > self.funds and (found[n] > a.limit) == raised:  # being over the funds only stops raises: a floor is kept
                     give = min(used - self.funds, found[n] - max(a.limit if raised else min(self.floors.get(n, 0), a.limit), a.drawn))
                     found[n], used = found[n] - give, used - give
-        return {n: max(int(limit), self.accounts[n].drawn, 1) for n, limit in found.items()}  # the desk takes whole amounts only
+        return {n: max(int(limit), min(self.accounts[n].drawn, self.accounts[n].limit), 1) for n, limit in found.items()}  # the desk takes whole amounts only

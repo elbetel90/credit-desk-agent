@@ -20,6 +20,7 @@ LOOK = 6  # weeks in which one who pays every second or third week is still seen
 CLEAR_TREND, FITS = 0.08, 0.5  # a trend counts when it moved this share of the level, and explains this much of the movement
 BUYS_LESS = 0.03  # each week, by a business whose customer leaves: seen in the saved runs, and it shows only later
 ROUND_TRIP = 0.8  # money in and out with one party, the smaller sum being at least this share of the larger
+AHEAD = 8  # weeks before the season in which a buyer's advance counts for it
 LATE, WEAK, GONE, UNSEEN = "late", "weak", "gone", "unseen"
 # Chance that a payer that broke off pays again. Provisional: from the closed files, checked against the saved practice runs.
 RETURNS = {LATE: 0.85, WEAK: 0.45, GONE: 0.1, UNSEEN: 0.45}
@@ -61,12 +62,18 @@ class Signs:
     lots: dict[int, float] = field(default_factory=dict)  # week: a purchase it makes only when there is room
     sales: dict[int, float] = field(default_factory=dict)  # week: what such a purchase brought a year ago
     whole: set[str] = field(default_factory=set)  # everyday purchases that come in whole lots: skipped when they do not fit
+    missed: float = 0.0  # what it did not buy of these last week: its sales are short soon
+    advance: bool = False  # the buyer of its season's lots has paid lately: the purchase is as good as sold
+    year: bool = False  # a whole year of the account was read, so that what it buys now and then is known
 
     def told(self) -> list[str]:
         """The marks in words, for the agents."""
         said = [f"{p}: {TELLS[s.kind]} (now {s.now:.0f} a week, before {s.usual:.0f})" for p, s in self.slowed.items()]
         said += [f"{p}: a customer that leaves little by little ({now:.0f} a week, once {was:.0f}). Nothing is late, so nothing will be caught up" for p, (now, was) in self.leaving.items()]
         said += [f"{p}: shrinks a little every month ({now:.0f} a week, once {was:.0f})" for p, (now, was) in self.shrinking.items()]
+        if self.advance and self.lots:
+            weeks = sorted(self.lots)
+            said.append(f"season: it buys lots in weeks {weeks[0]} to {weeks[-1]}, about {max(self.lots.values()):.0f} each a year ago, and the buyer has paid an advance. Each needs room in its week, and none after the last")
         return said + [f"{p}: money in and out with it match, {share:.0%} of all receipts. Without it, see what trade is left" for p, share in self.round_trip.items()]
 
 
@@ -119,6 +126,16 @@ def _broke_off(paid: dict[int, int], first: int, week: int) -> int | None:
     return at if before and min(before) >= FADING * usual and paid.get(at, 0) < 0.5 * sum(before) / len(before) else None
 
 
+def _came_back(paid: dict[int, int], first: int, week: int) -> float | None:
+    """What a payer usually pays that had broken off and pays again: the slow weeks and the lump that caught up say nothing of the next ones."""
+    usual = _middle([paid.get(w, 0) for w in range(first, week)])
+    span = range(max(first, week - 2 * SPAN), week)
+    slow = [w for w in span if paid.get(w, 0) < FADING * usual]
+    if not usual or not slow or paid.get(week - 1, 0) < FADING * usual:
+        return None
+    return usual if any(all(w + k in slow for k in range(3)) for w in slow) and max(paid.get(w, 0) for w in range(max(slow) + 1, week)) > 1.5 * usual else None
+
+
 def whole_lots(handbook: Any) -> set[str]:
     """Words for the goods that the desk's own handbook says are bought in whole lots."""
     text = handbook.get("text", "") if isinstance(handbook, dict) else str(handbook or "")
@@ -145,6 +162,7 @@ def read(statement: Any, history: Any, week: int, names: set[str] = frozenset(),
         return signs
     first = found[0][0]
     flows, known = _flows(found), first <= week - YEAR
+    signs.year, bought_by = known, set()
     total = sum(n for w, way, _, n in found if way == "in" and w >= week - SPAN) or 1
     for (way, party), paid in flows.items():
         seen = sum(w in paid for w in range(first, week))
@@ -156,6 +174,8 @@ def read(statement: Any, history: Any, week: int, names: set[str] = frozenset(),
                 for w in range(week, week + 26):
                     if n := paid.get(w - YEAR, 0):
                         (signs.season if way == "out" else signs.sales)[w] = (signs.season if way == "out" else signs.sales).get(w, 0) + n
+                        if way == "in" and any(w >= week - AHEAD for w in paid):
+                            bought_by.add(party)
             continue
         at = _broke_off(paid, first, week) if way == "in" and party not in names else None
         if at is not None:
@@ -165,10 +185,13 @@ def read(statement: Any, history: Any, week: int, names: set[str] = frozenset(),
             signs.slowed[party] = Slowed(UNSEEN, now, usual, sum(max(usual - paid.get(w, 0), 0) for w in range(at, week)), RETURNS[UNSEEN], paid.get(week - 1, 0) + paid.get(week - 2, 0), at)
             continue
         flow = trend(paid, since, week)
+        if way == "in" and party not in names and (again := _came_back(paid, since, week)):
+            flow = Flow(again)
         if way == "out" and in_lots & set(party.lower().split()):
             signs.whole.add(party)
             if bought := [n for w, n in paid.items() if w >= week - SPAN]:
                 flow = Flow(sum(bought) / len(bought))  # the size of one, not the average with the weeks it skipped
+                signs.missed += 0 if paid.get(week - 1) else flow.level
         (signs.pays if way == "in" else signs.costs)[party] = flow
         if way == "in":
             quarter = [paid.get(w, 0) for w in range(since, min(since + SPAN, week))]
@@ -188,6 +211,7 @@ def read(statement: Any, history: Any, week: int, names: set[str] = frozenset(),
         largest.slope = min(largest.slope, -min(lost, BUYS_LESS * largest.level))
     if signs.sales and signs.season and sum(signs.season.values()) > 2 * sum(f.level for f in signs.costs.values()) * len(signs.season):
         signs.lots, signs.season = signs.season, {}  # far above its everyday trade: bought only when there is room
+        signs.advance = bool(bought_by)
     return signs
 
 
@@ -208,7 +232,8 @@ def tell_apart(all_signs: dict[str, Signs], statements: dict[str, Any], week: in
                 was += sum(paid.get(w, 0) for w in before) / max(len(before), 1)
                 now += sum(paid.get(w, 0) for w in range(start, week)) / LOOK
             nothing = slow.last < 0.02 * slow.usual
-            slow.kind = LATE if was and now >= 0.5 * was else (GONE if nothing else WEAK) if was else UNSEEN
-            slow.back = min(max(RETURNS[slow.kind] + SAID.get(said.get("cause"), 0), 0.05), 0.95)
+            slow.kind = LATE if was and now >= 0.5 * was else GONE if nothing else WEAK if was else UNSEEN  # one that is only late still sends a little
+            moved = SAID.get(said.get("cause"), 0)
+            slow.back = min(max(RETURNS[slow.kind] + (min(moved, 0) if slow.kind == GONE else moved), 0.05), 0.95)  # silence is not a matter of timing
             if said.get("broke_outside") and slow.kind != LATE:
                 slow.back *= SHOWN_GONE

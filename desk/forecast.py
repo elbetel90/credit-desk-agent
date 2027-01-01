@@ -23,12 +23,12 @@ SECURED_ADDS = 0.10
 SKIPPED = 1 / 3  # worth left to a borrower that skipped all it could have sold
 SHUNNED, SHUNNED_WEEKS = 0.75, 5  # receipts after security is registered
 REPLACED, REPLACED_AFTER = 0.5, 8  # part of a lost customer's trade found elsewhere, and after how long
-SOLD_AFTER, MARGIN, UNPROVEN = 7, 1.12, 0.9  # a purchase made whole: weeks until it is sold, for what part of its cost, and that without a buyer who committed
+SOLD_AFTER, MARGIN, UNPROVEN = 7, 1.19, 0.9  # a purchase made whole: weeks until it is sold, for what part of its cost, and that without a buyer who committed
 LOST_SALE = 0.6  # part of an everyday lot that was skipped which is missing from the next week's sales: some is sold from stock
 LOT_ROOM = 1.3  # this year's lot may be dearer than last year's
 SOONEST, LATEST = 9, 16  # weeks from the one in which a payer broke off to the one in which it catches up
 OUTCOMES = 40
-CANNOT_REPAY = 0.012  # one that still loses more than this part of its debt, or of its opening limit, each week at the valuation cannot repay
+CANNOT_REPAY = 0.012  # one that still loses more than this part of its opening limit each week at the valuation cannot repay. Not of its debt: lending more would make it look better
 # New trade to take the place of a customer that leaves, paid for in steps (closed files 2 and 3): the first step as a part of
 # what it asks for, the next ones as a part of what is left, and what each birr spent adds to a week's surplus once it sells.
 TRIAL, STEP, BRINGS, SELLS_AFTER = 0.1, 0.34, 0.3, 3
@@ -51,6 +51,7 @@ class Account:
     committed: bool = False  # a buyer has paid towards the purchases it makes whole
     venture: float = 0.0  # what it still asks for to build new trade
     asks: float = 0.0
+    asked: float | None = None  # the limit its file asks for; None: not known
     works: float = 0.5  # chance that this new trade is real
     tried: bool = False  # the first step was made
     wait: int = 0  # no further step before this week: what the last one was spent on has to show first
@@ -73,7 +74,7 @@ def account(line: dict[str, Any], opening: int, worth: int, signs: Signs, judged
     whole = lambda key: line[key] if type(line.get(key)) is int else 0
     return Account(whole("limit"), whole("drawn"), opening or whole("limit"), worth, whole("suppliers_waiting"), whole("weeks_over_limit"),
                    line.get("status", "trading") != "trading", stopped_for, line.get("security", "none") != "none", signs,
-                   (judged or {}).get("proof") == "proven")
+                   (judged or {}).get("proof") == "proven" or signs.advance)
 
 
 def outcomes(accounts: dict[str, Account], week: int, seed: int = 0, count: int = OUTCOMES) -> list[dict[tuple[str, str], int]]:
@@ -105,6 +106,11 @@ def _ahead(signs: Signs, now: int, t: int) -> float:
         run += signs.season.get(w, 0) - (0 if signs.lots else signs.sales.get(w, 0))
         most = max(most, run)
     return most
+
+
+def lump(signs: Signs) -> float:
+    """Room for one who buys in whole lots: a week without sales must not keep it from buying the next one."""
+    return LOST_SALE * max((signs.costs[p].level for p in signs.whole if p in signs.costs), default=0.0)
 
 
 @dataclass
@@ -151,7 +157,7 @@ def play(accounts: dict[str, Account], names: dict[str, str], week: int, returne
     unpaid: dict[str, float] = defaultdict(float)
     left, spent = {n: a.venture for n, a in accounts.items()}, defaultdict(list)
     first: dict[str, float] = {}
-    short: dict[str, float] = defaultdict(float)  # goods it did not buy, so that it cannot sell them
+    short = defaultdict(float, {n: a.signs.missed * LOST_SALE for n, a in accounts.items() if a.signs.missed})  # goods it did not buy, so that it cannot sell them
     for now in range(week, until + 1):
         t = now - week
         net, lot, step = {}, {}, {}
@@ -183,9 +189,9 @@ def play(accounts: dict[str, Account], names: dict[str, str], week: int, returne
         elif caps is not None and now <= LAST:
             want = {}
             for n in net:
-                least = drawn[n] + waiting[n] + net[n]
+                least = drawn[n] + waiting[n] + net[n] + short.get(n, 0.0)
                 if now == LAST:  # what is set now has to last
-                    least += _ahead(accounts[n].signs, now + 1, t + 1)
+                    least += _ahead(accounts[n].signs, now + 1, t + 1) + lump(accounts[n].signs)
                 want[n] = (least + max(net[n], 0) + lot[n] + step[n]) * 1.03
                 if step[n]:  # it spends on new trade what was lent for that, above the limit it had
                     want[n] = max(want[n], accounts[n].limit + sum(x for _, x in spent[n]) + step[n])
@@ -222,8 +228,14 @@ def play(accounts: dict[str, Account], names: dict[str, str], week: int, returne
             need += short.pop(n, 0.0)
             needs[n].append(max(need, 0.0))
             for p in a.signs.whole:
-                if need > limit[n] and p in a.signs.costs:  # it does not fit: not bought this week, and not sold in the next
-                    need -= (size := a.signs.costs[p].at(t + 1))
+                if p not in a.signs.costs:
+                    continue
+                size = a.signs.costs[p].at(t + 1)
+                pays = a.dearer.get(now + 1, 1) >= 0.99 * a.dearer.get(now, 1)  # bought while its price falls it is sold at a loss
+                could[n] += size if pays else 0
+                if need > limit[n]:  # it does not fit: not bought this week, and not sold in the next
+                    need -= size
+                    skipped[n] += size if pays else 0
                     short[n] += size * LOST_SALE
             need = max(need, 0.0)
             # Bills are paid even when that takes it over its limit, after suppliers have waited for a part.
@@ -239,7 +251,7 @@ def play(accounts: dict[str, Account], names: dict[str, str], week: int, returne
         stops |= {n: now for n in ended}
     value, lost = earned, set()
     for n, a in accounts.items():
-        loses = net.get(n, 0) > CANNOT_REPAY * max(drawn[n], a.opening) or sum(a.signs.round_trip.values()) > 0.25
+        loses = net.get(n, 0) > CANNOT_REPAY * a.opening or sum(a.signs.round_trip.values()) > 0.25
         if n in stops or over[n] or loses and drawn[n] > 0:  # the valuers treat one that cannot repay as if it had stopped
             lost.add(n)
             if not a.stopped:
