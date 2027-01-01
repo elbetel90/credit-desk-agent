@@ -1,0 +1,48 @@
+"""The invented books themselves: fair, solvable, and not passed by a rule that reads nothing."""
+
+import pytest
+
+from desk.facts import recent_need
+from evals.book import WEEK, least, make, mark, pairs_passed
+
+SEEDS = range(20)
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_a_pair_differs_in_one_record_only(seed):
+    book = make(seed)
+    for pair in {c.pair for c in book.cases}:
+        yes, no = sorted((c for c in book.cases if c.pair == pair), key=lambda c: c.side == "no")
+        differs = [k for k in ("sector", "limit", "drawn", "asks", "waiting", "worth", "note", "seen", "rows") if getattr(yes, k) != getattr(no, k)]
+        assert len(differs) == 1, (pair, differs)
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_every_pair_can_be_passed_inside_the_funds(seed):
+    book = make(seed)
+    idle = next(c for c in book.cases if c.pair == "idle room" and c.side == "no")
+    for c in [idle, *(c for c in book.cases if c.side == "yes")]:
+        new = idle.drawn if c is idle else least(c, book.lots)
+        assert book.ask("credit_set_limit", {"borrower": c.id, "limit": new, "reason": "r"}) == ({"ok": True}, False)
+    assert len(pairs_passed(mark(book))) == 5 and max(book.limits.values()) <= book.cap
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_reading_nothing_passes_nothing(seed):
+    held = make(seed)
+    assert pairs_passed(mark(held)) == []
+    granted = make(seed)
+    granted.limits = {c.id: max(c.asks, c.limit) for c in granted.cases}
+    assert pairs_passed(mark(granted)) == []
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_the_sound_needs_cannot_be_met_without_freeing_room(seed):
+    book = make(seed)
+    assert 0 < book.unallocated() < sum(max(0, least(c, book.lots) - c.limit) for c in book.cases if c.side == "yes")
+
+
+def test_the_statements_agree_with_the_idle_room():
+    idle = next(c for c in make(1).cases if c.pair == "idle room" and c.side == "no")
+    rows = [f"{w}|{way}|{who}|{n}" for w, r in idle.rows.items() for way, who, n in r]
+    assert recent_need(rows, WEEK, idle.drawn) < idle.limit * 0.5
