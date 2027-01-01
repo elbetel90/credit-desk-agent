@@ -40,7 +40,7 @@ def test_the_same_weeks_a_year_ago_show_what_is_coming():
     flat = [f"{w}|{way}|X|100" for w in range(-59, -7) for way in ("in", "out")]
     assert season(flat, 5) == {"most_extra_drawn": 0}
     buys = flat + ["-45|out|Publisher|900", "-41|in|Parents|950"]  # a year before weeks 7 and 11
-    assert season(buys, 5) == {"most_extra_drawn": 900, "reached_in_weeks": 3, "came_back_within_these_weeks": 950}
+    assert season(buys, 5) == {"most_extra_drawn": 900, "starts_in_weeks": 2, "extra_drawn_in_the_next_4_weeks": 900, "reached_in_weeks": 3, "came_back_within_these_weeks": 950}
     assert season([], 5) == {} and season(["-7|in|X|1"], 5) == {}
 
 

@@ -121,7 +121,8 @@ def season(history: Any, week: int, ahead: int = AHEAD) -> dict[str, int]:
     if most <= 0:
         return {"most_extra_drawn": 0}
     at = course.index(most)
-    return {"most_extra_drawn": most, "reached_in_weeks": at + 1, "came_back_within_these_weeks": most - min(course[at:])}
+    starts = next(i for i, n in enumerate(course) if n * 10 >= most)  # smaller sums before it are ordinary trade
+    return {"most_extra_drawn": most, "starts_in_weeks": starts, "extra_drawn_in_the_next_4_weeks": max(0, *course[:RECENT]), "reached_in_weeks": at + 1, "came_back_within_these_weeks": most - min(course[at:])}
 
 
 def slowed_before(history: Any, party: str) -> str:

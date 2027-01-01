@@ -35,6 +35,8 @@ class Policy:
     proven_increase_pct: int = 100  # a record proves it: up to what is needed, and never more than this in a week
     failing_chance: int = 60  # from here up, with a lasting cause, no unused room is left
     lost_chance: int = 80  # from here up, with a lasting cause and in two weeks running, security may be registered
+    season_far_weeks: int = 5  # beyond the four weeks we look ahead: room for a season at least this far away may be lent on meanwhile, after all other idle room
+    season_lent_pct: int = 50  # and only this share of it: it has to come back in time
     visits_per_week: int = 2
     harsh_steps_per_4_weeks: int = 2  # the handbook trims the funds for each one after the second; provisional
 
@@ -79,7 +81,7 @@ def harsh(new: int, old: Borrower) -> bool:
 
 def most(old: Borrower, move: Limit, policy: Policy = Policy()) -> int:
     """The highest limit that what is known supports this week. The size of a raise follows its proof."""
-    base = exposure(old.limit, old.drawn)
+    base = max(exposure(old.limit, old.drawn), old.opening if move.proof != "none" else 0)  # room lent to others does not make the next step smaller
     step = base * (100 + (policy.early_increase_pct if move.proof in ("early", "cover") else policy.small_step_pct)) // 100
     if move.proof == "proven" and move.needed:
         step = max(step, min(move.needed, base * (100 + policy.proven_increase_pct) // 100))
@@ -87,9 +89,11 @@ def most(old: Borrower, move: Limit, policy: Policy = Policy()) -> int:
     return max(step, back)
 
 
-def fund(desk: Desk, moves: list[Limit], keep: dict[str, int], policy: Policy = Policy()) -> list[Limit]:
+def fund(desk: Desk, moves: list[Limit], keep: dict[str, int], policy: Policy = Policy(),
+         later: dict[str, int] | None = None) -> list[Limit]:
     """Pays for raises with room that others do not need, the idlest first and no more than is short. `keep` holds
-    what each borrower must be left with; one that is not in it gives nothing. A raise that cannot be paid for
+    what each borrower must be left with; one that is not in it gives nothing. `later` holds a lower floor for room that
+    is needed only months from now: it is taken last. A raise that cannot be paid for
     takes nothing from anyone, and the check after this refuses it."""
     limits = {n: b.limit for n, b in desk.borrowers.items()}
     # Only a cut that will be allowed frees anything.
@@ -99,11 +103,13 @@ def fund(desk: Desk, moves: list[Limit], keep: dict[str, int], policy: Policy = 
     raised = {m.borrower for m in raises}
     used = sum(exposure(limits[n], b.drawn) for n, b in desk.borrowers.items())
     spare = {n: limits[n] - max(keep[n], b.drawn, b.need, 1) for n, b in desk.borrowers.items() if n in keep and n not in raised and not b.stopped}
+    spare = {n: max(s, 0) for n, s in spare.items()}
+    far = {n: max(0, limits[n] - max(floor, desk.borrowers[n].drawn, desk.borrowers[n].need, 1) - spare[n]) for n, floor in (later or {}).items() if n in spare}
     taken: dict[str, int] = {}
     for move in raises:
         b = desk.borrowers[move.borrower]
         short = used + exposure(move.limit, b.drawn) - exposure(b.limit, b.drawn) - desk.funds
-        missing = short - sum(max(s, 0) for s in spare.values())
+        missing = short - sum(spare.values()) - sum(far.values())
         if missing > 0:
             # Half a lot buys nothing, but part of a cover or of a step still helps.
             if move.proof not in ("early", "cover") or move.limit - missing <= exposure(b.limit, b.drawn):
@@ -111,10 +117,10 @@ def fund(desk: Desk, moves: list[Limit], keep: dict[str, int], policy: Policy = 
             moves = [replace(m, limit=m.limit - missing) if m is move else m for m in moves]
             move, short = replace(move, limit=move.limit - missing), short - missing
         used += exposure(move.limit, b.drawn) - exposure(b.limit, b.drawn)
-        for name in sorted(spare, key=lambda n: -spare[n]):
-            take = min(short, spare[name])
+        for pot, name in [(spare, n) for n in sorted(spare, key=lambda n: -spare[n])] + [(far, n) for n in sorted(far, key=lambda n: -far[n])]:
+            take = min(short, pot[name])
             if take > 0:
-                spare[name] -= take
+                pot[name] -= take
                 taken[name] = taken.get(name, 0) + take
                 short -= take
                 used -= take

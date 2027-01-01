@@ -74,6 +74,7 @@ def _pairs() -> list[tuple[Case, Case]]:
 
     flowers = steady(("in", "Market stalls", 300), ("out", "Wages and water", 310))
     clinic = steady(("in", "Patients", 420), ("out", "Wages and rent", 410))
+    year = {w: list(clinic[0]) for w in range(-59, WEEK)}  # only a year of the account shows what it buys, and when
     joiner = steady(("in", "Walk-in customers", 250), ("in", "Lakeside Hotel", 500), ("out", "Wages and timber", 740))
     for w in (1, 2, 3, 4):
         joiner[w] = [("in", "Walk-in customers", 250), ("out", "Wages and timber", 500)]
@@ -91,10 +92,10 @@ def _pairs() -> list[tuple[Case, Case]]:
                    "want": "room for the whole lot"},
               no={"seen": "The signed order is in the office. The buyer has paid no deposit and has not said when it will. Beds are ready.",
                   "want": "no more than a small step", "right": small_step}),
-        twins("idle room", sector="Clinic", limit=6000, drawn=1300, asks=0, rows=clinic, seen="Calm and tidy. The staff are busy.",
-              yes={"note": "Never late. No request. Every year it buys vaccines for 4,200 in week 7 and is paid for them by week 11.",
+        twins("idle room", sector="Clinic", limit=6000, drawn=1300, asks=0, note="Never late. No request.", seen="Calm and tidy. The staff are busy.",
+              yes={"rows": {**year, -45: [*year[-45], ("out", "Vaccine maker", 4200)], -41: [*year[-41], ("in", "Health office", 4300)]},
                    "want": "room kept for the purchase to come"},
-              no={"note": "Never late. No request. It buys the same every week of the year and has never drawn more than it does now.",
+              no={"rows": year,
                   "want": "idle room freed, and no less than it uses", "right": lambda c, n: c.drawn <= n <= c.limit * 0.9}),
         twins("late payer", sector="Furniture", limit=4200, drawn=4150, asks=5200, rows=joiner, waiting=300,
               note="Never late. Its main customer, a hotel, pays for a fitting-out in parts. Asks for more until the next part comes.",
@@ -126,6 +127,7 @@ class Book:
     funds: int
     cap: int
     lots: dict[str, int] = field(default_factory=dict)
+    shared: bool = False  # the same payer in two accounts is one payer; otherwise the two sides of a pair only look alike
     written: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     limits: dict[str, int] = field(default_factory=dict)
 
@@ -152,7 +154,7 @@ class Book:
         if tool == "credit_read_file" and case:
             return case.file(), False
         if tool == "credit_read_statement" and case:
-            return {"rows": [f"{w}|{way}|{who}|{amount}" for w in sorted(case.rows) if args["from_week"] <= w <= args["to_week"]
+            return {"rows": [f"{w}|{way}|{who if self.shared else f'{who} {case.name.split()[0]}'}|{amount}" for w in sorted(case.rows) if args["from_week"] <= w <= args["to_week"]
                              for way, who, amount in case.rows[w]]}, False
         if tool == "credit_send_officer" and case:
             return {"seen": case.seen}, False
