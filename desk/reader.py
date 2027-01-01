@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -39,6 +40,7 @@ class Week:
     files: dict[str, Any] = field(default_factory=dict)
     statements: dict[str, Any] = field(default_factory=dict)
     pages: dict[str, Any] = field(default_factory=dict)
+    history: dict[str, Any] = field(default_factory=dict)  # the year before the statement begins
     missing: list[str] = field(default_factory=list)  # what could not be read; never treated as empty
 
 
@@ -98,6 +100,7 @@ class Reader:
                     into[borrower] = answer
                 else:
                     week.missing.append(f"{name} {borrower}")
+        self._history(week)
         for page in PAGES:
             answer, ok = self.call(number, "credit_read_page", self.argument("credit_read_page", page, "page"))
             if ok:
@@ -105,3 +108,25 @@ class Reader:
             else:
                 week.missing.append(f"page {page}")
         return week
+
+    def _history(self, week: Week) -> None:
+        """The rest of the year before the quarter, as far back as the desk's own schema allows. It cannot change, so it
+        is read once in a run. What fails is named and tried again next week."""
+        schema = self.schemas().get("credit_read_statement", {})
+        oldest = ((schema.get("properties") or {}).get("from_week") or {}).get("minimum")
+        if type(oldest) is not int or "from_week" not in schema.get("required", []):
+            return
+        ends = range(-STATEMENT_WEEKS, oldest - 1, -STATEMENT_WEEKS)
+        wanted = [(b, {"borrower": b, "from_week": max(end - STATEMENT_WEEKS + 1, oldest), "to_week": end}) for b in week.statements for end in ends]
+        kept = {json.dumps(r["args"], sort_keys=True): r["body"] for r in self.memory.journal() if r["tool"] == "credit_read_statement" and r["ok"]}
+        new = [(b, a) for b, a in wanted if json.dumps(a, sort_keys=True) not in kept]
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            for (borrower, args), (answer, ok) in zip(new, pool.map(lambda w: self.call(week.number, "credit_read_statement", w[1]), new)):
+                if ok:
+                    kept[json.dumps(args, sort_keys=True)] = answer
+        for borrower in week.statements:
+            parts = [kept.get(json.dumps(a, sort_keys=True)) for b, a in wanted if b == borrower]
+            if all(p is not None for p in parts):
+                week.history[borrower] = parts[::-1]
+            else:
+                week.missing.append(f"history {borrower}")

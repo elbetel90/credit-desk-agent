@@ -53,10 +53,11 @@ class Memory:
         with closing(self.open()) as db:
             db.execute("INSERT OR REPLACE INTO records (borrower, week, body) VALUES (?,?,?)", (borrower, week, json.dumps(record)))
 
-    def record(self, borrower: str) -> dict[str, Any] | None:
-        """The latest record of one borrower."""
+    def record(self, borrower: str, before: int | None = None) -> dict[str, Any] | None:
+        """The latest record of one borrower, or the latest from before a week."""
         with closing(self.open()) as db:
-            row = db.execute("SELECT week, body FROM records WHERE borrower = ? ORDER BY week DESC LIMIT 1", (borrower,)).fetchone()
+            row = db.execute("SELECT week, body FROM records WHERE borrower = ? AND (? IS NULL OR week < ?) ORDER BY week DESC LIMIT 1",
+                             (borrower, before, before)).fetchone()
         return {"week": row["week"], **json.loads(row["body"])} if row else None
 
 

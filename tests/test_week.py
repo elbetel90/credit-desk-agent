@@ -184,3 +184,35 @@ def test_the_challenger_can_refuse_a_raise_the_code_put_forward(quarter):
     told = {"proof": "proven", "proof_record": "visit: a deposit slip", "has_to_draw": 1_000}
     desk, _ = quarter(Script({"limits": [limit("B01", 1_000)]}, agree=False, **told))
     assert desk.limits["B01"] == 1000
+
+
+COVER = {"proof": "cover", "proof_record": "computed: the payer came back last year", "has_to_draw": 800, "cause": "timing", "chance_of_stopping": 75}
+
+
+def test_a_sound_business_short_of_room_is_covered_although_it_may_stop(quarter):
+    desk, _ = quarter(Script({"limits": [limit("B01", 1_000)]}, **COVER))
+    assert desk.limits["B01"] == 1250  # one step, not the whole need at once
+
+
+def test_nothing_is_covered_when_something_broke(quarter):
+    desk, _ = quarter(Script({"limits": [limit("B01", 1_000)]}, **{**COVER, "cause": "lasting"}))
+    assert desk.limits["B01"] <= 1000
+
+
+def test_security_waits_for_a_second_week_that_says_lost(quarter):
+    lost = Script({"limits": [], "security": [limit("B01", 0)]}, cause="lasting", chance_of_stopping=90)
+    desk, _ = quarter(lost, weeks=(1,))
+    assert not written(desk, "credit_ask_security")
+    desk, _ = quarter(lost, weeks=(2,))
+    assert [a["borrower"] for a in written(desk, "credit_ask_security")] == ["B01"]
+
+
+def test_what_we_did_is_shown_with_what_followed(tmp_path):
+    from desk.reader import Week
+    from desk.week import _what_we_did
+    memory = Memory(tmp_path / "run.sqlite")
+    memory.note(1, "credit_read_desk", {}, {"borrowers": [{"id": "B01", "limit": 900}]})
+    memory.note(1, "credit_set_limit", {"borrower": "B01", "limit": 900}, {})
+    memory.note(2, "credit_set_limit", {"borrower": "B01", "limit": 700}, {})
+    week = Week(4, statements={"B01": [f"{w}|in|Buyer|{100 if w < 2 else 60}" for w in range(-7, 4)]})
+    assert _what_we_did("B01", week, memory) == ["week 2: limit 900 to 700; receipts 100 a week before, 60 since"]

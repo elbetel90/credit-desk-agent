@@ -11,6 +11,7 @@ from typing import Any
 
 RECENT = 4  # weeks compared with all the weeks before them
 FADING = 0.7  # a payer now bringing less than this share of what it did
+YEAR, AHEAD = 52, 10  # the coming weeks are compared with the same ones a year ago
 REGULAR = 0.5  # a payer seen in fewer of the earlier weeks than this pays now and then, and cannot be called gone
 
 
@@ -83,3 +84,122 @@ def facts(statement: Any, limit: int | None = None, drawn: int | None = None) ->
         if net < 0:
             out["weeks_of_room"] = round(max(limit - drawn, 0) / -net, 1)
     return {k: v for k, v in out.items() if v != []}
+
+
+def _between(found: list[tuple[int, str, str, int]], first: int, last: int, way: str | None = None, party: str | None = None) -> int:
+    return sum(a for w, d, p, a in found if first <= w <= last and way in (None, d) and party in (None, p))
+
+
+def fading(statement: Any) -> dict[str, tuple[int, int]]:
+    """Regular payers now bringing much less: what each pays a week lately, and paid before."""
+    found = rows(statement)
+    if not found:
+        return {}
+    first, last = min(r[0] for r in found), max(r[0] for r in found)
+    start = last - RECENT + 1
+    before = start - first
+    out = {}
+    for party in sorted({p for _, way, p, _ in found if way == "in"}) if before > 0 else []:
+        weeks = {w for w, way, p, _ in found if way == "in" and p == party and w < start}
+        now, was = _between(found, start, last, "in", party) / RECENT, _between(found, first, start - 1, "in", party) / before
+        if len(weeks) >= REGULAR * before and now < FADING * was:
+            out[party] = (round(now), round(was))
+    return out
+
+
+def season(history: Any, week: int, ahead: int = AHEAD) -> dict[str, int]:
+    """What the same coming weeks did to the account a year ago: the most it drew on top, how soon, and what came back."""
+    found = rows(history)
+    first = week - YEAR
+    if not found or min(r[0] for r in found) > first or max(r[0] for r in found) < first + ahead - 1:
+        return {}
+    run, course = 0, []
+    for w in range(first, first + ahead):
+        run += _between(found, w, w, "out") - _between(found, w, w, "in")
+        course.append(run)
+    most = max(course)
+    if most <= 0:
+        return {"most_extra_drawn": 0}
+    at = course.index(most)
+    return {"most_extra_drawn": most, "reached_in_weeks": at + 1, "came_back_within_these_weeks": most - min(course[at:])}
+
+
+def slowed_before(history: Any, party: str) -> str:
+    """Whether a payer that is slow now was slow earlier in the year, and came back."""
+    found = rows(history)
+    if not found:
+        return ""
+    first, last = min(r[0] for r in found), max(r[0] for r in found)
+    paid = [_between(found, w, w + RECENT - 1, "in", party) for w in range(first, last - RECENT + 2, RECENT)]
+    usual = sorted(paid)[len(paid) // 2] if paid else 0
+    if len(paid) < 4 or usual <= 0:
+        return ""
+    low = [i for i, n in enumerate(paid) if n < usual / 2]
+    back = [i for i in low if any(n >= FADING * usual for n in paid[i + 1:])]
+    return (f"paid under half its usual in {len(low)} of {len(paid)} earlier four-week stretches, and came back after {len(back)}"
+            if low else f"never paid under half its usual in {len(paid)} earlier four-week stretches")
+
+
+def year(history: Any, statement: Any, week: int, drawn: int, waiting: int = 0) -> dict[str, Any]:
+    """What a year of the account adds, and how much the borrower is likely to draw in the coming weeks."""
+    out: dict[str, Any] = {}
+    found = rows(history)
+    if found:
+        first, last = min(r[0] for r in found), max(r[0] for r in found)
+        out["year_before_in_and_out"] = [f"{w} to {min(w + RECENT - 1, last)}: {_between(found, w, w + RECENT - 1, 'in')} in, {_between(found, w, w + RECENT - 1, 'out')} out"
+                                         for w in range(first, last + 1, RECENT)]
+        if slow := {p: s for p in fading(statement) if (s := slowed_before(history, p))}:
+            out["slow_payers_earlier_in_the_year"] = slow
+    if came := season(history, week):
+        out["same_coming_weeks_a_year_ago"] = came
+    recent = [r for r in rows(statement) if week - RECENT <= r[0] < week]
+    pace = max(0, _between(recent, week - RECENT, week, "out") - _between(recent, week - RECENT, week, "in")) // RECENT
+    out["likely_drawn_in_4_weeks_at_this_pace"] = drawn + waiting + pace * RECENT
+    if came:
+        out["likely_most_drawn_if_last_year_repeats"] = drawn + waiting + came["most_extra_drawn"]
+    return out
+
+
+def links(statements: dict[str, Any], names: dict[str, str], trading: set[str], secured: dict[str, int] | None = None) -> dict[str, dict[str, list[str]]]:
+    """Who pays whom among the bank's own borrowers, and whether a payer that fades here still pays the others.
+    No analyst sees a borrower's id but its own, so others are called by the name its statement already shows."""
+    ids = {n: i for i, n in names.items()}
+    read = {b: rows(s) for b, s in statements.items()}
+    span = {b: (min(r[0] for r in f), max(r[0] for r in f)) for b, f in read.items() if f}
+
+    def pace(b: str, way: str, party: str) -> tuple[int, int]:
+        first, last = span[b]
+        start = last - RECENT + 1
+        return round(_between(read[b], start, last, way, party) / RECENT), round(_between(read[b], first, start - 1, way, party) / max(start - first, 1))
+
+    def tells(b: str, party: str, way: str) -> str:
+        other, (now, was) = ids[party], pace(b, way, party)
+        state = "" if other in trading else "; it has stopped trading or left"
+        state += f"; the bank registered security on it in week {secured[other]}" if secured and other in secured else ""
+        return f"{party}: {now} a week, was {was}{state}"
+
+    out: dict[str, dict[str, list[str]]] = {}
+    for b in span:
+        buyers = sorted({p for _, way, p, _ in read[b] if way == "in" and p in ids and ids[p] != b})
+        sellers = sorted({p for _, way, p, _ in read[b] if way == "out" and p in ids and ids[p] != b})
+        elsewhere = []
+        for party, (now, was) in fading(statements[b]).items():
+            if party in ids:
+                continue
+            seen = [pace(o, "in", party) for o in span if o != b and any(p == party and way == "in" for _, way, p, _ in read[o])]
+            elsewhere.append(f"{party}: {now} a week here, was {was}; " + (", ".join(f"pays another borrower {n}, was {w}" for n, w in seen)
+                                                                           or "pays no other borrower of this bank"))
+        found = {"customers_who_also_borrow_here": [tells(b, p, "in") for p in buyers], "suppliers_who_also_borrow_here": [tells(b, p, "out") for p in sellers],
+                 "fading_payers_and_our_other_borrowers": elsewhere}
+        out[b] = {k: v for k, v in found.items() if v}
+    return out
+
+
+def depended_on(statements: dict[str, Any], names: dict[str, str], trading: set[str]) -> set[str]:
+    """Borrowers whose payments another one that still trades has been living on lately."""
+    ids, found = {n: i for i, n in names.items()}, set()
+    for b in trading & set(statements):
+        listed = rows(statements[b])
+        last = max((r[0] for r in listed), default=0)
+        found |= {ids[p] for w, way, p, _ in listed if way == "in" and w > last - RECENT and ids.get(p, b) != b}
+    return found
