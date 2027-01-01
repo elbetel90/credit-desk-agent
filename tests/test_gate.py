@@ -148,11 +148,3 @@ def test_a_cover_is_made_as_large_as_the_funds_allow_and_a_lot_is_not():
     cover = move("B01", 2_500, proof="cover", needed=2_500)
     assert {m.borrower: m.limit for m in fund(desk, [cover], {"B02": 2_800})} == {"B01": 2_200, "B02": 2_800}
     assert [m.borrower for m in fund(desk, [move("B01", 2_500, proof="proven", needed=2_500)], {"B02": 2_800})] == ["B01"]
-
-
-def test_room_for_a_far_season_is_lent_last_and_only_in_part():
-    desk = Desk(6_000, {"B01": Borrower(2_000, 2_000), "B02": Borrower(2_000, 500), "B03": Borrower(2_000, 500)}, cap=5_000)
-    lent = lambda up: {m.borrower: m.limit for m in fund(desk, [move("B01", up, proof="cover", needed=up)], {"B02": 1_800, "B03": 2_000}, later={"B03": 1_000})}
-    assert lent(2_200) == {"B01": 2_200, "B02": 1_800}
-    assert lent(2_500) == {"B01": 2_500, "B02": 1_800, "B03": 1_700}
-    assert lent(4_000) == {"B01": 3_200, "B02": 1_800, "B03": 1_000}

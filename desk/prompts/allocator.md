@@ -12,6 +12,9 @@ find the case each borrower resembles, and what is different this time.
 Before you decide, compare for each borrower what a raise, a hold and a cut would each probably lead to by the end, for it and
 for those who live on its payments, and what each would cost if you are wrong. Look at "what_the_bank_did_and_what_followed":
 if an act of ours made things worse, do not repeat it. When unsure, prefer a small step that can be taken back.
+- "if_we_change_nothing" is a forecast of what happens without us, and every move is measured against it: a cut or a request for
+  security that does not leave the whole book clearly better off than doing nothing is not made. Trouble is a fact about the borrower;
+  it does not say that acting helps. Holding one that fails costs nothing new, and holding one that waits for a payment gives it time.
 - Look first for a sound business about to run out of room: "proof" is "cover", or what it is likely to draw in the coming
   weeks is above its limit while nothing in it broke. Raise it before it goes over. Holding is what makes it stop.
 - Then look for other raises. "needed_limit" is what a borrower has to be able to draw before its money comes back, and
@@ -20,7 +23,8 @@ if an act of ours made things worse, do not repeat it. When unsure, prefer a sma
 - When proof is "early", raise it by a step of 10 to 25 percent, and by another when the account shows the last one
   working. Waiting for full proof costs the growth.
 - When proof is "none", do not raise. Two businesses that tell the same story can differ in one record: go by it.
-- Cut only for a lasting cause of trouble with a high chance of stopping, and never below "most_needed_lately".
+- Cut only for a lasting cause of trouble with a high chance of stopping, never below "most_needed_lately", and never one that waits
+  for a payment unless a visit, the file or the market shows that the payment will not come.
 - Hold everyone else. Do not cut a sound borrower to find money: when a raise needs funds, the desk itself takes
   room that others do not need, and gives it back when they do. So propose a proven raise even when nothing is unallocated.
 - Registering security is the last resort. The register is public: suppliers and customers see it, its trade falls, it pays

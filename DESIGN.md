@@ -48,6 +48,20 @@ would_change_if, confidence`. A claim with no record behind it is rejected by co
 Weekly inflows and their trend, outflows, use of the limit, missed or late payments, payers and how much depends on each,
 money that goes round between borrowers, and new borrowing used to repay old. Models receive figures, not sums to do.
 
+## Compared with doing nothing
+
+Spotting trouble and helping are two questions. The analyst answers the first. `desk/forecast.py` answers the second with arithmetic: it
+plays the whole book on to the valuation under the handbook's rules, once as it stands and once with the move, over the same 60
+outcomes of whether and when slow payers pay again. A move is charged with what it does to those who live on the borrower's payments.
+Each gain is kept in the journal as `forecast`. It is a veto and proposes nothing.
+
+What it is worth: on eight saved runs its error (Brier) for who stops in the quarter was 0.21 in week 2 and 0.10 in week 4, worse than the analyst's 0.12 and
+0.08, and 0.02 in week 6 and 0.08 in week 8, better than 0.11 and 0.19. So early in a quarter it may not overrule the analyst alone. Its chances that a payer returns
+are provisional.
+
+`python -m evals.quarter` plays whole quarters on an invented desk that answers to our limits, each beside the same quarter left alone.
+Judgements come from a stand-in, so it is free, and it tests the code's decisions and not the agents' reading.
+
 ## Memory
 
 | Kept | Scope | Holds |
@@ -80,7 +94,10 @@ Code refuses, and records the refusal:
 - a cut for a borrower judged failing once only, before an officer has gone there
 - treating a borrower as failing because of a payer that still pays others, unless a visit, the file or the market shows that something broke
 - covering a borrower only because its payer still pays a little, when that payer pays our other borrowers less too and never recovered before
-- taking idle room where no year of the account shows that nothing is coming. Room for a purchase that does not fit under the limit is idle; room for a season five or more weeks away may be lent last, and half of it (provisional)
+- taking idle room where no year of the account shows that nothing is coming, or where any outcome of the forecast uses it. Room for a purchase that does not fit under the limit is idle
+- a cut or security that does not leave the whole book clearly better off than doing nothing (by 10% of what the borrower draws, provisional)
+- a cut for a borrower that waits for a payer, unless a visit, the file or the market shows that the payer is gone
+- a raise that the forecast shows to be clearly worse than doing nothing, when the analyst does not see a matter of timing either
 - a cover too small for what the borrower has to buy, when its everyday trade is not short
 - a limit with no reason, or a reason that cites no record
 - any write not listed: `credit_set_limit`, `credit_ask_security`, `credit_send_officer`, `credit_file_outlook`
