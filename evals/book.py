@@ -47,6 +47,7 @@ class Case:
     id: str = ""
     name: str = ""
     worth: int = 2000
+    stopped: bool = False
 
     def file(self) -> dict[str, Any]:
         return {"name": self.name, "sector": self.sector, "asks_for": self.asks, "group": "", "notes": self.note, "valued_last_year": self.worth}
@@ -145,7 +146,7 @@ class Book:
         if tool == "credit_read_desk":
             return {"funds": self.funds, "one_borrower_or_group_limit": self.cap, "unallocated": self.unallocated(), "week": WEEK, "events": [], "borrowers": [
                 {"id": c.id, "name": c.name, "sector": c.sector, "limit": self.limits[c.id], "drawn": c.drawn, "weeks_over_limit": 0,
-                 "suppliers_waiting": c.waiting, "security": "none", "group": "", "status": "trading"} for c in self.cases]}, False
+                 "suppliers_waiting": c.waiting, "security": "none", "group": "", "status": "stopped trading" if c.stopped else "trading"} for c in self.cases]}, False
         if tool == "credit_read_page":
             return {"text": {"handbook": HANDBOOK, "closed-files": CLOSED, "market": "No price moved this quarter."}[args["page"]]}, False
         if tool == "credit_read_file" and case:

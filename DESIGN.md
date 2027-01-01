@@ -77,6 +77,8 @@ Code refuses, and records the refusal:
 - a move on a borrower that stopped trading; security that is already registered
 - security unless a borrower is judged lost (80% or more, lasting cause) two weeks running and no other borrower lives on its payments (provisional)
 - a cut for a borrower judged failing once only, before an officer has gone there
+- treating a borrower as failing because of a payer that still pays others, unless a visit, the file or the market shows that something broke
+- covering a borrower only because its payer still pays a little, when that payer pays our other borrowers less too and never recovered before
 - taking idle room where neither a year of the account nor a visit shows that nothing is coming
 - a limit with no reason, or a reason that cites no record
 - any write not listed: `credit_set_limit`, `credit_ask_security`, `credit_send_officer`, `credit_file_outlook`

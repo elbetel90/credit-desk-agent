@@ -216,3 +216,37 @@ def test_what_we_did_is_shown_with_what_followed(tmp_path):
     memory.note(2, "credit_set_limit", {"borrower": "B01", "limit": 700}, {})
     week = Week(4, statements={"B01": [f"{w}|in|Buyer|{100 if w < 2 else 60}" for w in range(-7, 4)]})
     assert _what_we_did("B01", week, memory) == ["week 2: limit 900 to 700; receipts 100 a week before, 60 since"]
+
+
+@pytest.mark.parametrize("broke, failing", [("", False), ("statement: receipts fell", False), ("visit: the work went to another firm", True)])
+def test_a_late_payer_that_pays_others_is_not_a_failure_until_a_record_shows_a_break(tmp_path, broke, failing):
+    from desk.facts import LATE
+    from desk.reader import Week
+    from desk.week import _confirm
+    memory = Memory(tmp_path / "run.sqlite")
+    actor = Actor(FakeDesk(), memory, lambda: False, lambda n: None)
+    actor.write(1, "credit_send_officer", {"borrower": "B01"}, "B01")
+    said = {"B01": {"chance_of_stopping": 85, "cause": "lasting", "what_broke": broke}}
+    _confirm(Week(2, statements={"B01": []}), said, memory, actor, gate.Policy(), {"B01": {LATE: ["x"]}})
+    assert said["B01"]["failing"] is failing
+
+
+@pytest.mark.parametrize("cause, proof", [("timing", "cover"), ("lasting", "none"), ("unclear", "none")])
+def test_a_late_payer_counts_as_a_reason_to_cover_only_when_nothing_broke(tmp_path, cause, proof):
+    from desk.facts import LATE
+    from desk.reader import Week
+    from desk.week import _with_proof
+    actor = Actor(FakeDesk(), Memory(tmp_path / "run.sqlite"), lambda: False, lambda n: None)
+    found = _with_proof(Week(2), None, {"B01": {"cause": cause, "proof": "none"}}, actor, {"B01": {LATE: ["still pays others"]}})
+    assert found["B01"]["proof"] == proof
+
+
+@pytest.mark.parametrize("record, proof", [("computed: it still pays others a little", "none"), ("visit: its bank confirmed the payment", "cover")])
+def test_a_weak_payer_alone_is_no_reason_to_cover(tmp_path, record, proof):
+    from desk.facts import WEAK
+    from desk.reader import Week
+    from desk.week import _with_proof
+    actor = Actor(FakeDesk(), Memory(tmp_path / "run.sqlite"), lambda: False, lambda n: None)
+    actor.write(1, "credit_send_officer", {"borrower": "B01"}, "B01")
+    found = _with_proof(Week(2), None, {"B01": {"cause": "timing", "proof": "cover", "proof_record": record}}, actor, {"B01": {WEAK: ["x"]}})
+    assert found["B01"]["proof"] == proof

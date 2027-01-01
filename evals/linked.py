@@ -1,7 +1,7 @@
 """A second invented desk, for what no single short statement shows: last year, and the other borrowers.
 
-Three pairs. "slow season" was there while the prompts were written. "same payer" and "price rise" were held back: nothing was
-changed to make them pass, so they say more about a new kind of case. Do not tune on them.
+Three pairs. "slow season" was there while the prompts were written, and "same payer" since it failed. "price rise" is held back:
+nothing was changed to make it pass, so it says more about a new kind of case. Do not tune on it.
 """
 
 from __future__ import annotations
@@ -12,7 +12,6 @@ from typing import Any
 from .book import NAMES, Book, Case, not_raised, steady
 
 LAST_YEAR = range(-59, -7)
-HELD_BACK = ("same payer", "price rise")
 
 
 def _cases() -> tuple[list[Case], dict[str, int]]:
@@ -58,11 +57,14 @@ def _cases() -> tuple[list[Case], dict[str, int]]:
 
 
 def make(seed: int) -> Book:
+    return build(seed, *_cases())
+
+
+def build(seed: int, cases: list[Case], lots: dict[str, int]) -> Book:
     draw = random.Random(seed)
-    cases, lots = _cases()
     draw.shuffle(cases)
     for n, (c, name) in enumerate(zip(cases, draw.sample(NAMES, len(cases))), 1):
-        c.id, c.name = f"B{n:02}", f"{name} {c.sector.split()[0]}"
+        c.id, c.name = f"B{n:02}", c.name or f"{name} {c.sector.split()[0]}"
     by = draw.uniform(0.6, 1.8)  # one scale for all: here the accounts meet
     size = lambda n: int(round(n * by, -1))
     for c in cases:

@@ -49,8 +49,10 @@ def test_the_statements_agree_with_the_idle_room():
 
 
 @pytest.mark.parametrize("seed", SEEDS)
-def test_the_linked_book_is_fair_and_not_passed_by_reading_nothing(seed):
-    from evals import linked
+@pytest.mark.parametrize("kind, pairs", [("linked", 3), ("chain", 2)])
+def test_a_connected_book_is_fair_and_not_passed_by_reading_nothing(seed, kind, pairs):
+    from importlib import import_module
+    linked = import_module(f"evals.{kind}")
     held = linked.make(seed)
     assert pairs_passed(mark(held)) == []
     granted = linked.make(seed)
@@ -60,4 +62,4 @@ def test_the_linked_book_is_fair_and_not_passed_by_reading_nothing(seed):
     for c in right.cases:
         if c.side == "yes":
             assert right.ask("credit_set_limit", {"borrower": c.id, "limit": least(c, right.lots), "reason": "r"}) == ({"ok": True}, False)
-    assert len(pairs_passed(mark(right))) == 3
+    assert len(pairs_passed(mark(right))) == pairs

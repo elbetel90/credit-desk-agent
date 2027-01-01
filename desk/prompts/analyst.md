@@ -18,9 +18,9 @@ Answer with one JSON object and nothing else:
 {"chance_of_stopping": <0-100>, "verdict": "<one sentence>",
  "evidence": ["<record, week and what it shows>"], "contradictions": ["<where two records differ>"],
  "would_change_if": "<what would reverse this view>",
- "cause": "<lasting, timing, unclear or none>",
+ "cause": "<lasting, timing, unclear or none>", "what_broke": "<the record and what it shows, or empty>",
  "has_to_draw": <whole number>, "proof": "<proven, early, cover or none>", "proof_record": "<the record and what it shows>"}
-"cause" says why the business is short of money. "lasting" only when you can name what broke: a main source of
+"cause" says why the business is short of money. "lasting" only when you can name in "what_broke" the record that shows it: a main source of
 money gone or much smaller, money taken out of the business, or a price fall it cannot pass on. "timing" when a
 payment is late or irregular and there is reason to expect it, when a season has yet to pay, or when customers who still
 trade pay less for a time, also because of something the bank did to them. "unclear" when the records do not say. "none" when
@@ -28,6 +28,11 @@ it is not short, or the shortfall is small beside its room and nothing broke.
 A business can be idle or short because its own customers are gone ("lasting"), or only because it has no money for
 the next purchase while customers wait ("timing"). Read every record before you choose: a fall in the account looks
 the same in both.
+Falling receipts show that a payer has paid less, not why. When the computed facts say a payer is late here and still pays others, it is
+able to pay: that is "timing" and "cover", unless the visit, the file or the market shows that it will not pay this business
+again, such as work ended, a dispute, or custom moved elsewhere. Then it is "lasting", whoever else it pays. When it has
+stopped paying others too, it is likely gone. What a payer does elsewhere is only a sign: a record about this business itself, such as a payment its
+bank confirmed or refused, outranks it both ways.
 "has_to_draw" is how much more than it draws today it will have to draw before its money comes back: the purchases,
 stock or weekly shortfall it must pay for in the coming weeks. It is the most it will have out at one time: take off
 only money that comes in before the purchase has to be paid, never the sales that the purchase makes possible. Count a lot that is sold

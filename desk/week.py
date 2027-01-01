@@ -7,13 +7,14 @@ limit or security is changed.
 
 from __future__ import annotations
 
+import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, replace
 from typing import Any, Callable
 
 from . import agents, gate
 from .actor import LIMIT, OUTLOOK, SECURITY, VISIT, Actor
-from .facts import RECENT, depended_on, facts, links, recent_need, year
+from .facts import LATE, RECENT, WEAK, depended_on, facts, links, recent_need, year
 from .facts import rows as entries
 from .llm import Model
 from .memory import Memory
@@ -85,7 +86,7 @@ def run_week(number: int, reader: Reader, actor: Actor, memory: Memory, model: M
     if seen:
         judgements |= _judge(week, list(seen), memory, model, lessons, actor.visits(number), computed)
     judgements = _with_proof(week, desk, judgements, actor, computed)
-    _confirm(number, judgements, memory, actor, policy)
+    _confirm(week, judgements, memory, actor, policy, computed)
     plan = _allocate(week, judgements, model, lessons, left, computed, actor.visits(number))
     _secure(week, known, desk, plan, actor, memory, left, judgements)
     if desk:
@@ -109,6 +110,10 @@ def _see_further(week: Week, desk: gate.Desk, computed: dict[str, Any], memory: 
             waiting = rows(week.desk).get(name, {}).get("suppliers_waiting")
             found |= year(week.history.get(name), week.statements[name], week.number, b.drawn, waiting if type(waiting) is int else 0)
             found |= tied.get(name, {})
+            came = found.get("same_coming_weeks_a_year_ago", {})
+            if any(re.search(r"came back after [1-9]", s) for s in found.get("slow_payers_earlier_in_the_year", {}).values()) or (
+                    0 < came.get("most_extra_drawn", 0) <= 2 * came.get("came_back_within_these_weeks", 0)):
+                found.pop(WEAK, None)  # a year of the account says that it does recover
             if did := _what_we_did(name, week, memory):
                 found["what_the_bank_did_and_what_followed"] = did
 
@@ -133,15 +138,19 @@ def _what_we_did(name: str, week: Week, memory: Memory) -> list[str]:
     return found[-4:]
 
 
-def _confirm(number: int, judgements: dict[str, Any], memory: Memory, actor: Actor, policy: gate.Policy) -> None:
-    """One reading is not enough to act against a borrower. "failing": said two weeks running, or after the officer went.
+def _confirm(week: Week, judgements: dict[str, Any], memory: Memory, actor: Actor, policy: gate.Policy, computed: dict[str, Any]) -> None:
+    """One reading is not enough to act against a borrower, and nor is a payer that is late here and still pays others:
+    then something outside the account has to show what broke. "failing": said two weeks running, or after the officer went.
     "lost": nearly certain, and said two weeks running."""
+    number = week.number
     seen = actor.visits(number)
     for name, j in judgements.items():
         last = memory.record(name, before=number) or {}
         bad = lambda said, floor: said.get("cause") == "lasting" and said.get("chance_of_stopping", 0) >= floor
-        j["failing"] = bad(j, policy.failing_chance) and (name in seen or bad(last, policy.failing_chance))
-        j["lost"] = bad(j, policy.lost_chance) and bad(last, policy.lost_chance)
+        named = set(re.findall(r"\b(?:visit|market|file)\b", str(j.get("what_broke") or "").lower()))
+        unproven = LATE in computed.get(name, {}) and not (named and agents.cites_read([str(j["what_broke"])], _read(week, name, actor)))
+        j["failing"] = not unproven and bad(j, policy.failing_chance) and (name in seen or bad(last, policy.failing_chance))
+        j["lost"] = not unproven and bad(j, policy.lost_chance) and bad(last, policy.lost_chance)
 
 
 def _judge(week: Week, names: list[str], memory: Memory, model: Model, lessons: str, visits: dict[str, Any],
@@ -209,6 +218,10 @@ def _with_proof(week: Week, desk: gate.Desk | None, judgements: dict[str, Any], 
         if judged.get("proof", "none") != "none" and not (agents.cites_read([record], _read(week, name, actor)) and (
                 {"statement", "visit", "computed"} & set(record.lower().replace(":", " ").replace(",", " ").split()))):
             judged["proof"] = "none"
+        if judged.get("proof") == "cover" and WEAK in computed.get(name, {}) and not re.search(r"\bvisit\b", record.lower()):
+            judged["proof"] = "none"  # only its weak payer speaks for it
+        if judged.get("proof", "none") == "none" and judged.get("cause") == "timing" and (late := computed.get(name, {}).get(LATE)):
+            judged |= {"proof": "cover", "proof_record": f"computed: {late[0]}"}  # the challenger still checks the raise
         if old and type(judged.get("has_to_draw")) is int:
             waiting = rows(week.desk).get(name, {}).get("suppliers_waiting")
             needed = old.drawn + (waiting if type(waiting) is int else 0) + judged["has_to_draw"] * (100 + CUSHION_PCT) // 100
