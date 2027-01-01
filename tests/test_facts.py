@@ -24,3 +24,12 @@ def test_too_little_to_compare_says_nothing():
 def test_a_payer_who_pays_now_and_then_is_not_called_gone():
     found = facts(statement(range(-7, 5), lambda w: 100, extra=["-6|in|Exporter|900"]))
     assert "payers_fading_or_gone" not in found and found["irregular_payers"] == ["Exporter: paid in 1 of the 8 earlier weeks, 0 since"]
+
+
+def test_what_was_drawn_in_earlier_weeks_follows_from_what_is_drawn_now():
+    from desk.facts import recent_need
+    statement = ["1|out|Supplier|500", "2|in|Buyer|400", "3|out|Supplier|50"]
+    assert recent_need(statement, week=4, drawn=1_000) == 1_350  # 950 after week 1, 1350 before week 2
+    assert recent_need(statement, week=4, drawn=1_000, waiting=600) == 1_600
+    assert recent_need(None, week=4, drawn=1_000) == 1_000
+    assert recent_need(["1|in|Buyer|900"], week=12, drawn=100) == 100  # too long ago to count

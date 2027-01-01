@@ -17,6 +17,7 @@ class Borrower:
     group: str | None = None  # borrowers with the same owners; None: on its own
     stopped: bool = False  # it stopped trading: what it owes still uses funds, and nothing is moved
     secured: bool = False  # stock and vehicles are already registered
+    need: int = 0  # the most it has needed lately: no limit is cut below it
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,7 @@ class Limit:
     evidence: tuple[str, ...]  # the records the reason rests on
     challenged: bool = False  # the challenger agreed
     chance: int | None = None  # this week's chance of stopping
+    lasting: bool = False  # this week's cause of trouble is a lasting one
 
 
 @dataclass(frozen=True)
@@ -117,6 +119,12 @@ def _refusal(desk: Desk, now: dict[str, int], move: Limit, policy: Policy, seen:
         return "increase_too_large"
     if unsure and move.limit * 100 > old.limit * (100 + policy.unsure_increase_pct):
         return "step_too_large_while_unsure"
+    if move.limit < old.limit:
+        # Being short of funds stops increases. It is no reason to take room from a borrower with nothing broken.
+        if not (move.lasting and move.chance is not None and move.chance >= policy.failing_chance):
+            return "cut_without_a_lasting_cause"
+        if move.limit < old.need:
+            return "below_what_it_recently_needed"
     if exposure(move.limit, old.drawn) <= exposure(old.limit, old.drawn):
         return None  # takes no more of the funds, so it is allowed even when the desk is already over
     used = {name: exposure(now[name], b.drawn) for name, b in desk.borrowers.items()}

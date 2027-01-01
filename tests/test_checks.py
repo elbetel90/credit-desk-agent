@@ -1,6 +1,7 @@
 from fake_desk import FakeDesk
 from test_week import SHAPES, Script, limit
 
+from desk import gate
 from desk.actor import Actor
 from desk.agents import cites_read
 from desk.memory import Memory
@@ -19,7 +20,7 @@ def test_evidence_must_name_a_record_that_was_read():
 def test_a_move_resting_on_a_visit_never_made_is_refused(tmp_path):
     desk, memory = FakeDesk(), Memory(tmp_path / "run.sqlite")
     move = {**limit("B01", 1_050), "evidence": ["visit: stock is full"]}
-    run_week(1, Reader(desk, memory), Actor(desk, memory, lambda: False, desk.limits.get), memory, Script({"limits": [move]}), SHAPES)
+    run_week(1, Reader(desk, memory), Actor(desk, memory, lambda: False, desk.limits.get), memory, Script({"limits": [move]}), SHAPES, gate.Policy(visits_per_week=0))
     assert desk.limits["B01"] == 1000
     assert any(r["body"] == "evidence_names_no_record_we_read" for r in memory.journal())
 
