@@ -91,7 +91,7 @@ Code refuses, and records the refusal:
 - unused room for a borrower likely to stop for a lasting cause (60% or more, provisional), beyond what it has needed lately
 - any cut for a borrower without that cause and chance, except room it does not need, taken to pay for a raise and given back up to its opening limit
 - proof that rests only on what a borrower says: it must come from the account or the officer
-- a cut below the most a borrower has needed in the last eight weeks, worked back from its statement
+- a cut below the most a borrower has needed in the last eight weeks, worked back from its statement. Idle room of one that has paid back may go lower: it keeps what the forecast needs and at least half its opening limit (provisional)
 - more than two harsh steps in four weeks, counting security (provisional; more would cut the desk's funds)
 - a move on a borrower that stopped trading; security that is already registered
 - security unless a borrower is judged lost (80% or more, lasting cause) two weeks running and no other borrower lives on its payments (provisional)

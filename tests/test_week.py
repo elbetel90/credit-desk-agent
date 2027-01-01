@@ -290,3 +290,12 @@ def test_evidence_may_name_our_last_view_beside_a_record(item, fine):
     from desk.agents import cites_read
     assert cites_read(["statement: week 3", item], {"statement", "computed"}) is fine
     assert not cites_read(["prior judgement (week 2): 60%"], {"statement"})
+
+
+def test_one_that_has_paid_back_does_not_hold_its_old_room():
+    from types import SimpleNamespace
+    from desk.week import _keeps
+    desk = gate.Desk(10_000, {"B01": gate.Borrower(8_000, 400, need=7_500, opening=6_000)}, cap=9_000)
+    keep = lambda uses: _keeps(desk, {"B01": {"needed_limit": 400}}, {}, {"B01": 7_500}, {"B01"}, SimpleNamespace(accounts={"B01": 1}, uses=lambda n: uses))["B01"]
+    assert keep(500) == 3_300  # half of its opening limit, and the margin
+    assert keep(5_000) == 8_250  # the forecast does not show that it is done with the room

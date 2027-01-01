@@ -26,6 +26,7 @@ LAST_WEEK = 13  # a tick after it says the book has been valued
 RISKY_INCREASE_PCT, WEAK_CHANCE = 10, 30
 CUSHION_PCT = 5  # provisional: added to what it has to draw, so that a whole lot does not miss by a little
 MARGIN_PCT = 10  # provisional: left above what a borrower needs when its idle room is lent on
+PAID_BACK_PCT = 50  # provisional: the share of its opening limit that one who has paid back keeps at least
 JUMP = 15  # provisional: points of chance gained in a week that raise a warning
 
 
@@ -480,6 +481,13 @@ def _keeps(desk: gate.Desk, judgements: dict[str, Any], computed: dict[str, Any]
         whole = max(j["needed_limit"], soon[name], computed.get(name, {}).get("likely_most_drawn_if_last_year_repeats", 0))
         if whole > b.limit >= ordinary:
             whole = ordinary  # what it waits to buy does not fit anyway, so the room does nothing for it
+        found = computed.get(name, {})
+        if ahead and name in ahead.accounts and ahead.uses(name) * 2 < b.need:
+            # It has paid back: the most it drew in the last weeks no longer says what it will need. A cushion stays.
+            whole = max(j["needed_limit"], found.get("likely_drawn_in_4_weeks_at_this_pace", 0), found.get("likely_most_drawn_if_last_year_repeats", 0),
+                        b.opening * PAID_BACK_PCT // 100)
+        else:
+            whole = max(whole, b.need)
         keep[name] = max(whole, ahead.uses(name) if ahead and name in ahead.accounts else 0) * (100 + MARGIN_PCT) // 100
     return keep
 
