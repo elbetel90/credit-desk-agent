@@ -13,6 +13,7 @@ import stat
 import sys
 from pathlib import Path
 
+from .. import wire
 from ..mcp import McpClient, Refused
 from .relay import FrontDoor
 from .store import Store
@@ -37,8 +38,10 @@ def main() -> int:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     path = os.environ.get("SIMHOURS_CREDIT_KEY_FILE", "~/.config/simhours/credit-desk-relay.key")
     url = os.environ.get("SIMHOURS_RELAY_URL", URL)
-    client = McpClient(url, read_key(Path(path).expanduser()))
-    door = FrontDoor(client, Store(LOCAL / "front-door.sqlite"))
+    key = read_key(Path(path).expanduser())
+    client, replies = McpClient(url, key), McpClient(url, key)
+    wire.start(LOCAL / "events.jsonl")
+    door = FrontDoor(client, Store(LOCAL / "front-door.sqlite"), replies=replies)
     for s in (signal.SIGINT, signal.SIGTERM):
         signal.signal(s, lambda *_: door.stopping.set())
     logging.info("connecting to %s", url)
@@ -49,6 +52,7 @@ def main() -> int:
         return 2
     finally:
         client.close()
+        replies.close()
     return 0
 
 

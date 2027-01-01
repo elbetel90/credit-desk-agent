@@ -85,6 +85,7 @@ gets no increase without the challenger.
 | Restart mid-week | Each write has a key (run, week, tool, borrower); the desk is read before it is sent again |
 | Model fails or answers badly | One retry, then that limit is left unchanged; an outlook is still filed from the last judgement |
 | `stop` | No further calls or writes |
+| A tick's reply | Held until the week is worked, up to the relay's deadline less a margin |
 
 ## Why more than one agent
 
