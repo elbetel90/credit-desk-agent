@@ -71,4 +71,4 @@ def build(seed: int, cases: list[Case], lots: dict[str, int]) -> Book:
         c.limit, c.drawn, c.asks, c.worth = map(size, (c.limit, c.drawn, c.asks, c.worth))
         c.rows = {w: [(way, who, size(n)) for way, who, n in r] for w, r in c.rows.items()}
     used = sum(max(c.limit, c.drawn) for c in cases)
-    return Book(cases, used + size(2500), 3 * max(c.limit for c in cases), {k: size(v) for k, v in lots.items()})
+    return Book(cases, used + size(2500), 3 * max(c.limit for c in cases), {k: size(v) for k, v in lots.items()}, shared=True)

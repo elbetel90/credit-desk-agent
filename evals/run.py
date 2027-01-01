@@ -1,4 +1,4 @@
-"""python -m evals.run [seed, linked:seed or chain:seed ...]: one week of the real agents on an invented book. It spends test budget and sends nothing."""
+"""python -m evals.run [seed, linked:seed, chain:seed or tight:seed ...]: one week of the real agents on an invented book. It spends test budget and sends nothing."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from desk.memory import Memory, lessons
 from desk.reader import Reader
 from desk.week import Shapes, run_week
 
-from . import chain, linked
+from . import chain, linked, tight
 from .book import WEEK, Book, make, mark, pairs_passed
 
 
@@ -30,7 +30,7 @@ def play(book: Book, model: llm.Model) -> Memory:
 
 def report(which: str, model: llm.Model) -> tuple[int, int, str]:
     kind, _, seed = which.rpartition(":")
-    book = {"linked": linked.make, "chain": chain.make}.get(kind, make)(int(seed))
+    book = {"linked": linked.make, "chain": chain.make, "tight": tight.make}.get(kind, make)(int(seed))
     memory = play(book, model)
     marks = mark(book)
     passed = pairs_passed(marks)

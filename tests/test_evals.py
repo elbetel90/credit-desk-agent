@@ -63,3 +63,17 @@ def test_a_connected_book_is_fair_and_not_passed_by_reading_nothing(seed, kind, 
         if c.side == "yes":
             assert right.ask("credit_set_limit", {"borrower": c.id, "limit": least(c, right.lots), "reason": "r"}) == ({"ok": True}, False)
     assert len(pairs_passed(mark(right))) == pairs
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_the_tight_book_opens_over_its_funds_and_can_still_be_passed(seed):
+    from evals import tight
+    book = tight.make(seed)
+    assert book.unallocated() < 0 and pairs_passed(mark(book)) == []
+    for c in book.cases:
+        if c.side == "no":
+            book.limits[c.id] = min(c.limit, max(c.drawn, c.drawn * 11 // 10 if c.pair in ("idle room", "paid order") else c.drawn))
+    for c in book.cases:
+        if c.side == "yes":
+            assert book.ask("credit_set_limit", {"borrower": c.id, "limit": max(least(c, book.lots), c.limit), "reason": "r"}) == ({"ok": True}, False)
+    assert len(pairs_passed(mark(book))) == 5

@@ -17,7 +17,8 @@ tick -> controller: store it, skip if already worked
      -> code: the year before, who pays whom among the borrowers, likely drawn in 4 weeks, and what our own acts led to
      -> allocator: proposed limits and security; code adds proven raises, and cover for sound borrowers, that it left out
      -> challenger: harsh steps, increases over 10%, any increase at a 30% or higher chance of stopping
-     -> code: idle room pays for raises, the idlest first, no more than is short
+     -> code: who gets scarce funds first: a sound business about to run out, then a proven purchase, then the rest
+     -> code: idle room pays for raises, the idlest first, no more than is short, and for the desk being over its funds
      -> gate (code): funds, single-borrower/group limit, move size
      -> actor (code): a limit for every borrower (held if nothing passed), security, the outlook when due
      -> memory: what was read, judged, decided, filed
@@ -79,7 +80,8 @@ Code refuses, and records the refusal:
 - a cut for a borrower judged failing once only, before an officer has gone there
 - treating a borrower as failing because of a payer that still pays others, unless a visit, the file or the market shows that something broke
 - covering a borrower only because its payer still pays a little, when that payer pays our other borrowers less too and never recovered before
-- taking idle room where neither a year of the account nor a visit shows that nothing is coming
+- taking idle room where no year of the account shows that nothing is coming. Room for a purchase that does not fit under the limit is idle; room for a season five or more weeks away may be lent last, and half of it (provisional)
+- a cover too small for what the borrower has to buy, when its everyday trade is not short
 - a limit with no reason, or a reason that cites no record
 - any write not listed: `credit_set_limit`, `credit_ask_security`, `credit_send_officer`, `credit_file_outlook`
 

@@ -352,11 +352,14 @@ def _set_limits(week: Week, desk: gate.Desk, plan: dict[str, Any], judgements: d
             continue
         moves.append(move)
     moves = _close_room(desk, moves, judgements, policy)
-    # Room is idle only when a year of the account, or the officer, shows that nothing is coming.
-    known = set(week.history) | set(actor.visits(week.number))
-    moves = gate.fund(desk, moves, {n: max(j["needed_limit"], desk.borrowers[n].need, computed.get(n, {}).get("likely_most_drawn_if_last_year_repeats", 0),
-                                           computed.get(n, {}).get("likely_drawn_in_4_weeks_at_this_pace", 0)) * (100 + MARGIN_PCT) // 100
-                                    for n, j in judgements.items() if "needed_limit" in j and n in desk.borrowers and n in known}, policy)
+    soon = {n: _needs_soon(n, desk, week, computed) for n in desk.borrowers}
+    useless = [m for m in moves if m.proof == "cover" and m.limit > desk.borrowers[m.borrower].limit >= _ordinary(m.borrower, desk, computed)
+               and (m.needed or 0) > m.limit]
+    for move in useless:  # a part of a purchase buys nothing, and the account is not short: the money does more elsewhere
+        actor.refusal(week.number, LIMIT, asdict(move), "too_small_for_what_it_has_to_buy")
+    moves = sorted((m for m in moves if m not in useless), key=lambda m: _urgency(m, desk, soon))
+    keep, later = _keeps(desk, judgements, computed, soon, set(week.history), policy)
+    moves = gate.fund(desk, moves, keep, policy, later)
     allowed, refused = gate.check_limits(desk, moves, policy, harsh_left)
     for move, why in refused:
         actor.refusal(week.number, LIMIT, asdict(move), why)
@@ -370,6 +373,49 @@ def _set_limits(week: Week, desk: gate.Desk, plan: dict[str, Any], judgements: d
         outcome = _write(week.number, LIMIT, move, actor)
         if gate.harsh(move.limit, desk.borrowers[move.borrower]):
             _took_harsh_step(memory, week.number, LIMIT, move.borrower, outcome)
+
+
+def _ordinary(name: str, desk: gate.Desk, computed: dict[str, Any]) -> int:
+    """What its everyday trade needs, without any large purchase: lately, or in four weeks at the present pace."""
+    return max(desk.borrowers[name].need, computed.get(name, {}).get("likely_drawn_in_4_weeks_at_this_pace", 0))
+
+
+def _needs_soon(name: str, desk: gate.Desk, week: Week, computed: dict[str, Any]) -> int:
+    """The most it is likely to draw in the next four weeks: at its present pace, or as in the same weeks a year ago."""
+    found, b = computed.get(name, {}), desk.borrowers[name]
+    waiting = rows(week.desk).get(name, {}).get("suppliers_waiting")
+    season = found.get("same_coming_weeks_a_year_ago", {}).get("extra_drawn_in_the_next_4_weeks", 0)
+    return max(_ordinary(name, desk, computed), b.drawn + (waiting if type(waiting) is int else 0) + season)
+
+
+def _urgency(move: gate.Limit, desk: gate.Desk, soon: dict[str, int]) -> int:
+    """Which raise gets scarce funds first: a sound business about to run out, a proven purchase, then the rest. Among
+    equals the allocator's order stands."""
+    short = soon[move.borrower] > desk.borrowers[move.borrower].limit if move.borrower in soon else False
+    return 0 if move.proof == "cover" and short else 1 if move.proof == "proven" else 2
+
+
+def _keeps(desk: gate.Desk, judgements: dict[str, Any], computed: dict[str, Any], soon: dict[str, int], known: set[str],
+           policy: gate.Policy) -> tuple[dict[str, int], dict[str, int]]:
+    """The room each borrower must be left with when another's raise needs funds, and the lower floor while its season is
+    far off. Room is idle only when a year of the account shows what is coming: one visit, or a file with no request, does not."""
+    keep, later = {}, {}
+    for name, j in judgements.items():
+        b = desk.borrowers.get(name)
+        if not b or b.stopped or name not in known or "needed_limit" not in j:
+            continue
+        with_margin = lambda n: n * (100 + MARGIN_PCT) // 100
+        found = computed.get(name, {})
+        whole = max(j["needed_limit"], soon[name], found.get("likely_most_drawn_if_last_year_repeats", 0))
+        if j.get("cause") == "lasting" and j.get("chance_of_stopping", 0) >= policy.failing_chance and LATE not in found:
+            keep[name] = max(b.drawn, b.need)  # no new money for one that fails
+        elif whole > b.limit >= _ordinary(name, desk, computed):
+            keep[name] = with_margin(_ordinary(name, desk, computed))  # what it waits to buy does not fit anyway, so the room does nothing for it
+        else:
+            keep[name] = with_margin(whole)
+            if found.get("same_coming_weeks_a_year_ago", {}).get("starts_in_weeks", 0) >= policy.season_far_weeks:
+                later[name] = keep[name] - max(0, keep[name] - with_margin(soon[name])) * policy.season_lent_pct // 100
+    return keep, later
 
 
 def _left_out(desk: gate.Desk, plan: dict[str, Any], judgements: dict[str, Any], policy: gate.Policy) -> list[dict[str, Any]]:
