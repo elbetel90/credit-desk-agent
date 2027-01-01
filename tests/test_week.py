@@ -85,13 +85,13 @@ def test_the_challenger_can_stop_a_large_increase(quarter):
     assert any(r["body"].startswith("challenger") for r in memory.journal() if r["tool"].startswith("refused"))
 
 
-def test_the_gate_stops_what_the_challenger_agreed_to(quarter):
+def test_a_raise_that_adds_nothing_to_the_book_is_not_made_whoever_agrees(quarter):
     desk, memory = quarter(Script({"limits": [limit("B01", 9_000)]}))
-    assert desk.limits["B01"] == 1100  # the step that needs no proof
+    assert desk.limits["B01"] == 1000
     assert any(r["tool"] == "corrected:credit_set_limit" for r in memory.journal())
 
 
-@pytest.mark.parametrize("record, limited", [("file: it says orders are waiting", 1100), ("statement: a deposit came in", 1550)])
+@pytest.mark.parametrize("record, limited", [("file: it says orders are waiting", 1000), ("statement: a deposit came in", 1545)])
 def test_what_a_borrower_says_of_itself_is_no_proof(quarter, record, limited):
     desk, _ = quarter(Script({"limits": [limit("B01", 9_000)]}, proof="proven", proof_record=record, has_to_draw=1_000))
     assert desk.limits["B01"] == limited
@@ -177,7 +177,7 @@ def test_a_week_worked_again_sends_no_third_visit(quarter):
 def test_a_proven_raise_the_allocator_left_out_is_still_put_to_the_challenger(quarter):
     told = {"proof": "proven", "proof_record": "visit: a deposit slip", "has_to_draw": 1_000}
     desk, _ = quarter(Script({"limits": [limit("B01", 1_000)]}, **told))
-    assert desk.limits["B01"] == 1550
+    assert desk.limits["B01"] == 1545  # what it draws, the whole lot, and a little more
 
 
 def test_the_challenger_can_refuse_a_raise_the_code_put_forward(quarter):
@@ -187,42 +187,6 @@ def test_the_challenger_can_refuse_a_raise_the_code_put_forward(quarter):
 
 
 COVER = {"proof": "cover", "proof_record": "computed: the payer came back last year", "has_to_draw": 800, "cause": "timing", "chance_of_stopping": 75}
-
-
-def test_a_sound_business_short_of_room_is_covered_although_it_may_stop(quarter):
-    desk, _ = quarter(Script({"limits": [limit("B01", 1_000)]}, **{**COVER, "has_to_draw": 700}))
-    assert desk.limits["B01"] == 1235  # drawn, what it has to draw, and the cushion
-
-
-def test_part_of_a_purchase_is_not_paid_for(quarter):
-    desk, memory = quarter(Script({"limits": [limit("B01", 1_000)]}, **{**COVER, "has_to_draw": 5_000}))
-    assert desk.limits["B01"] == 1000
-    assert any(r["body"] == "too_small_for_what_it_has_to_buy" for r in memory.journal() if r["tool"].startswith("refused"))
-
-
-def keeps(computed, judged, known=("B01",), **borrower):
-    from desk.week import _keeps
-    desk = gate.Desk(10_000, {"B01": gate.Borrower(**{"limit": 5_000, "drawn": 2_000, "need": 2_000, **borrower})}, cap=9_000)
-    soon = {"B01": max(2_000, 2_000 + computed.get("same_coming_weeks_a_year_ago", {}).get("extra_drawn_in_the_next_4_weeks", 0))}
-    return _keeps(desk, {"B01": {"needed_limit": 2_000, **judged}}, {"B01": computed}, soon, set(known)).get("B01")
-
-
-def test_what_room_a_borrower_is_left_with():
-    season = lambda most, starts, near: {"likely_most_drawn_if_last_year_repeats": 2_000 + most, "same_coming_weeks_a_year_ago": {
-        "most_extra_drawn": most, "starts_in_weeks": starts, "extra_drawn_in_the_next_4_weeks": near}}
-    assert keeps({}, {}) == 2_200
-    assert keeps({}, {}, known=()) is None  # nothing shows what is coming, so nothing is taken
-    assert keeps(season(2_000, 2, 2_000), {}) == keeps(season(2_000, 6, 0), {}) == 4_400  # a season keeps its room, near or far
-    assert keeps(season(9_000, 1, 9_000), {}) == 2_200  # a purchase that cannot fit holds no room
-
-
-def test_scarce_funds_go_first_to_a_sound_business_about_to_run_out():
-    from desk.week import _urgency
-    desk = gate.Desk(10_000, {n: gate.Borrower(1_000, 900) for n in ("B01", "B02", "B03", "B04")}, cap=9_000)
-    move = lambda n, proof: gate.Limit(n, 1_200, "r", ("statement",), proof=proof)
-    moves = [move("B01", "early"), move("B02", "proven"), move("B03", "cover"), move("B04", "cover")]
-    soon = {"B01": 900, "B02": 900, "B03": 900, "B04": 1_300}
-    assert [m.borrower for m in sorted(moves, key=lambda m: _urgency(m, desk, soon))] == ["B04", "B02", "B01", "B03"]
 
 
 def test_nothing_is_covered_when_something_broke(quarter):
@@ -292,10 +256,7 @@ def test_evidence_may_name_our_last_view_beside_a_record(item, fine):
     assert not cites_read(["prior judgement (week 2): 60%"], {"statement"})
 
 
-def test_one_that_has_paid_back_does_not_hold_its_old_room():
-    from types import SimpleNamespace
-    from desk.week import _keeps
-    desk = gate.Desk(10_000, {"B01": gate.Borrower(8_000, 400, need=7_500, opening=6_000)}, cap=9_000)
-    keep = lambda uses: _keeps(desk, {"B01": {"needed_limit": 400}}, {}, {"B01": 7_500}, {"B01"}, SimpleNamespace(accounts={"B01": 1}, uses=lambda n: uses))["B01"]
-    assert keep(500) == 3_300  # half of its opening limit, and the margin
-    assert keep(5_000) == 8_250  # the forecast does not show that it is done with the room
+def test_the_allocator_alone_takes_no_room_that_the_plan_leaves(quarter):
+    desk, memory = quarter(Script({"limits": [limit("B01", 600)]}, cause="lasting", chance_of_stopping=90))
+    assert desk.limits["B01"] == 1000
+    assert any("a cut that the plan does not make" in str(r["body"]) for r in memory.journal() if r["tool"].startswith("corrected"))

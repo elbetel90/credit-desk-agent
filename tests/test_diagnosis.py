@@ -1,0 +1,66 @@
+"""Troubles that look alike in one week, told apart by how the money moves."""
+
+import pytest
+
+from desk.diagnosis import GONE, LATE, UNSEEN, WEAK, prices, read, tell_apart, whole_lots
+
+
+def listed(*flows, first=-59, last=2):
+    """Each flow: way, party, and what it pays in a week."""
+    return [f"{w}|{way}|{who}|{round(n)}" for way, who, pays in flows for w in range(first, last) if (n := pays(w) if callable(pays) else pays)]
+
+
+TRADE = (("in", "Shops", 100), ("out", "Goods", 250))
+
+
+@pytest.mark.parametrize("here, elsewhere, kind", [
+    (20, lambda w: 30, LATE), (20, lambda w: 30 if w < -3 else 0, WEAK), (0, lambda w: 30 if w < -3 else 0, GONE), (20, None, UNSEEN)])
+def test_a_payer_that_broke_off_is_looked_for_on_the_other_accounts(here, elsewhere, kind):
+    mine = listed(*TRADE, ("in", "Bureau", lambda w: 200 if w < -3 else here))
+    others = listed(*TRADE, *([("in", "Bureau", elsewhere)] if elsewhere else []))
+    signs = {"B01": read(mine, None, 2), "B02": read(others, None, 2)}
+    tell_apart(signs, {"B01": mine, "B02": others}, 2)
+    slow = signs["B01"].slowed["Bureau"]
+    assert (slow.kind, slow.since, slow.usual) == (kind, -3, 200) and not signs["B01"].leaving
+
+
+def test_a_customer_that_fades_over_a_year_is_leaving_and_not_late():
+    signs = read(listed(*TRADE, ("in", "Builder", lambda w: max(300 - 4.5 * (w + 59), 0))), None, 2)
+    assert "Builder" in signs.leaving and not signs.slowed
+    assert signs.costs["Goods"].slope < 0  # the business will buy less, before its account shows it
+
+
+def test_trade_that_shrinks_by_itself_and_sums_that_go_round():
+    signs = read(listed(("in", "Counter", lambda w: 300 - 1.5 * (w + 59)), ("out", "Goods", 250)), None, 2)
+    assert "Counter" in signs.shrinking and not signs.leaving
+    signs = read(listed(*TRADE, ("in", "Partner", 500), ("out", "Partner", 510)), None, 2)
+    assert signs.round_trip["Partner"] > 0.8
+
+
+def test_a_single_step_down_is_not_a_trend():
+    assert read(listed(*TRADE, ("in", "Shop", lambda w: 580 if w < -6 else 531 + w)), None, 2).pays["Shop"].slope == 0
+
+
+def test_one_missed_week_is_not_a_payer_that_broke_off():
+    assert not read(listed(*TRADE, ("in", "Shop", lambda w: 0 if w == 1 else 200)), None, 2).slowed
+
+
+def test_a_season_is_expected_and_a_purchase_far_above_its_trade_is_made_only_with_room():
+    near = lambda first, n: lambda w: n if first <= w < first + 3 else 0
+    small = read(listed(*TRADE, ("out", "Stock", near(-46, 300)), ("in", "Schools", near(-42, 320))), None, 2)
+    assert list(small.season) == [6, 7, 8] and not small.lots
+    large = read(listed(*TRADE, ("out", "Growers", near(-46, 2_000)), ("in", "Buyer", near(-40, 2_300))), None, 2)
+    assert list(large.lots) == [6, 7, 8] and not large.season
+
+
+def test_what_the_desk_itself_says_of_lots_and_prices_is_read():
+    assert {"coffee", "crude"} <= whole_lots("Interest is 0.35%. Coffee and crude oil are bought in whole lots: one that does not fit is skipped.")
+    words, by = prices({"text": "Crude oil, price by week", "prices": [{"week": 2, "index": 100}, {"week": 4, "index": 80}]}, 2)
+    assert "crude" in words and by == {2: 1.0, 4: 0.8} and prices("No price moved.", 2) == (set(), {})
+    bought = listed(("in", "Shops", 300), ("out", "Crude oil", lambda w: 0 if w in (-4, -1) else 200))
+    signs = read(bought, None, 2, in_lots={"crude"})
+    assert signs.whole == {"Crude oil"} and signs.costs["Crude oil"].level == 200  # one lot, not the average with the gaps
+
+
+def test_what_cannot_be_read_shows_no_trouble():
+    assert not read(None, None, 2).told()

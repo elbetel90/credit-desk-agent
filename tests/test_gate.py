@@ -1,4 +1,4 @@
-from desk.gate import (Borrower, Desk, Limit, Security, check_limits, check_outlook, check_security, check_visits, fund)
+from desk.gate import (Borrower, Desk, Limit, Security, check_limits, check_outlook, check_security, check_visits)
 
 DESK = Desk(funds=10_000, cap=5_000, borrowers={
     "B01": Borrower(limit=4_000, drawn=3_000, group="G"),
@@ -83,23 +83,6 @@ def test_room_taken_is_given_back_up_to_the_opening_limit():
     assert why(move("B01", 3_000, chance=60), desk=desk) == ["increase_too_large_for_its_proof"]
 
 
-FULL = Desk(funds=10_000, cap=9_000, borrowers={"B01": Borrower(4_000, 3_900), "B02": Borrower(4_000, 1_000, need=1_500), "B03": Borrower(2_000, 500)})
-
-
-def test_idle_room_pays_for_a_raise_and_no_more_is_taken_than_is_short():
-    up = move("B01", 6_000, proof="proven", needed=6_000)
-    moves = fund(FULL, [up], {"B01": 6_000, "B02": 1_650, "B03": 2_000})
-    allowed, refused = check_limits(FULL, moves)
-    assert not refused and {m.borrower: m.limit for m in allowed} == {"B01": 6_000, "B02": 2_000}
-    assert fund(FULL, [], {"B02": 1_650}) == []  # nobody gives up room for nothing
-
-
-def test_a_raise_that_cannot_be_paid_for_takes_nothing():
-    up = move("B01", 7_000, proof="proven", needed=7_000)
-    assert fund(FULL, [up], {"B02": 1_650}) == [up]
-    assert why(*fund(FULL, [up], {"B02": 1_650}), desk=FULL) == ["over_funds"]
-
-
 def test_the_first_increase_listed_gets_the_last_of_the_funds():
     desk = Desk(funds=8_500, cap=8_000, borrowers={"B01": Borrower(4_000, 0), "B02": Borrower(4_000, 0)})
     first, second = move("B02", 4_400), move("B01", 4_400)
@@ -130,28 +113,25 @@ def test_no_limit_is_cut_below_what_was_needed_lately():
     assert why(move("B01", 3_000, **FAILING), desk=desk) == []
 
 
-def test_a_cut_that_will_be_refused_pays_for_nothing():
-    up = move("B01", 5_000, proof="proven", needed=5_000)
-    moves = fund(FULL, [move("B03", 1_000), up], {"B02": 1_650})
-    allowed, refused = check_limits(FULL, moves)
-    assert [m.borrower for m, _ in refused] == ["B03"] and {m.borrower: m.limit for m in allowed} == {"B01": 5_000, "B02": 3_000}
-
-
 def test_security_is_only_for_one_already_lost_whom_nobody_lives_on():
     ask = [Security(n, "late", ("desk",)) for n in ("B01", "B02", "B03")]
     allowed, refused = check_security(DESK.borrowers, ask, lost={"B01", "B02"}, needed={"B02"})
     assert [m.borrower for m in allowed] == ["B01"] and [w for _, w in refused] == ["others_depend_on_it", "not_judged_lost"]
 
 
-def test_a_cover_is_made_as_large_as_the_funds_allow_and_a_lot_is_not():
-    desk = Desk(5_000, {"B01": Borrower(2_000, 1_900), "B02": Borrower(3_000, 1_000)}, cap=5_000)
-    cover = move("B01", 2_500, proof="cover", needed=2_500)
-    assert {m.borrower: m.limit for m in fund(desk, [cover], {"B02": 2_800})} == {"B01": 2_200, "B02": 2_800}
-    assert [m.borrower for m in fund(desk, [move("B01", 2_500, proof="proven", needed=2_500)], {"B02": 2_800})] == ["B01"]
+def test_the_plan_takes_room_that_is_not_used_and_never_more():
+    desk = Desk(funds=10_000, cap=5_000, borrowers={"B01": Borrower(limit=4_000, drawn=1_000, need=3_000)})
+    assert why(move("B01", 1_000, idle=True), desk=desk) == []
+    assert why(move("B01", 999, idle=True, challenged=True), desk=desk) == ["idle_room_ends_at_what_is_drawn"]
 
 
-def test_a_desk_over_its_funds_frees_idle_room_even_when_no_raise_can_be_paid():
-    desk = Desk(5_000, {"B01": Borrower(3_000, 3_000), "B02": Borrower(2_000, 300), "B03": Borrower(1_000, 900)}, cap=5_000)
-    freed = {m.borrower: m.limit for m in fund(desk, [], {"B02": 500, "B03": 1_000})}
-    assert freed == {"B02": 1_000}  # no more than it is over
-    assert {m.borrower: m.limit for m in fund(desk, [], {"B02": 1_500})} == {"B02": 1_500}  # a part helps too: less is missing next week
+def test_a_first_step_of_new_trade_is_no_larger_than_an_early_one():
+    desk = Desk(funds=90_000, cap=50_000, borrowers={"B01": Borrower(limit=1_000, drawn=900)})
+    assert why(move("B01", 1_250, proof="trial"), desk=desk) == [] and why(move("B01", 1_251, proof="trial"), desk=desk) == ["increase_too_large_for_its_proof"]
+
+
+def test_the_plan_may_give_back_room_that_was_taken_and_no_more():
+    desk = Desk(funds=90_000, cap=50_000, borrowers={"B01": Borrower(limit=2_000, drawn=1_900, opening=3_000)})
+    back = lambda limit, **c: why(move("B01", limit, chance=85, **c), desk=desk)
+    assert back(3_000) == ["increase_too_large_for_its_proof"] and back(3_000, planned=True) == []
+    assert back(3_001, planned=True) == ["increase_too_large_for_its_proof"]
