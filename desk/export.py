@@ -30,6 +30,9 @@ def decisions(memory: Memory) -> list[dict[str, Any]]:
                 "week": r["week"], "tool": kind, "borrower": r["args"]["borrower"], "outcome": "raised", "why": r["body"]}
         if kind == "decision":
             rows[r["week"], tool, r["args"]["borrower"]] = {"week": r["week"], "tool": tool, **r["body"]}
+        elif kind == "corrected":
+            rows[r["week"], r["tool"], r["args"]["borrower"]] = {
+                "week": r["week"], "tool": tool, "borrower": r["args"]["borrower"], "outcome": "corrected", "why": r["body"]}
         elif kind == "refused":
             rows[r["week"], r["tool"], r["args"]["move"]] = {
                 "week": r["week"], "tool": tool, "move": r["args"]["move"], "outcome": "refused", "why": r["body"]}

@@ -18,6 +18,7 @@ class Borrower:
     stopped: bool = False  # it stopped trading: what it owes still uses funds, and nothing is moved
     secured: bool = False  # stock and vehicles are already registered
     need: int = 0  # the most it has needed lately: no limit is cut below it
+    opening: int = 0  # its limit when the quarter opened: room taken from it may be given back up to here
 
 
 @dataclass(frozen=True)
@@ -29,11 +30,10 @@ class Desk:
 
 @dataclass(frozen=True)
 class Policy:
-    max_increase_pct: int = 25  # every number here is provisional, until CREDIT_POLICY.md is written
-    challenged_increase_pct: int = 50  # the challenger agreed and the borrower is not unsure
+    small_step_pct: int = 10  # every number here is provisional, until CREDIT_POLICY.md is written
+    early_increase_pct: int = 25  # a record shows the first signs of what the raise is for
+    proven_increase_pct: int = 100  # a record proves it: up to what is needed, and never more than this in a week
     failing_chance: int = 60  # from here up, with a lasting cause, no unused room is left
-    unsure_chance: int = 20  # a chance of stopping from here up, or none at all, makes a borrower unsure
-    unsure_increase_pct: int = 10
     visits_per_week: int = 2
     harsh_steps_per_4_weeks: int = 2  # the handbook trims the funds for each one after the second; provisional
 
@@ -47,6 +47,9 @@ class Limit:
     challenged: bool = False  # the challenger agreed
     chance: int | None = None  # this week's chance of stopping
     lasting: bool = False  # this week's cause of trouble is a lasting one
+    proof: str = "none"  # proven, early or none: what a record shows for the raise
+    needed: int | None = None  # the limit that covers what it has to draw before its money comes back
+    idle: bool = False  # room it does not need, taken to pay for another's raise
 
 
 @dataclass(frozen=True)
@@ -71,6 +74,47 @@ def unsupported(move: Limit | Security) -> str | None:
 def harsh(new: int, old: Borrower) -> bool:
     """Below what is drawn, and more than 3% under the old limit (the desk's handbook, as the brief quotes it)."""
     return new < old.drawn and new * 100 < old.limit * 97
+
+
+def most(old: Borrower, move: Limit, policy: Policy = Policy()) -> int:
+    """The highest limit that what is known supports this week. The size of a raise follows its proof."""
+    base = exposure(old.limit, old.drawn)
+    step = base * (100 + (policy.early_increase_pct if move.proof == "early" else policy.small_step_pct)) // 100
+    if move.proof == "proven" and move.needed:
+        step = max(step, min(move.needed, base * (100 + policy.proven_increase_pct) // 100))
+    back = old.opening if move.chance is not None and move.chance < policy.failing_chance else 0
+    return max(step, back)
+
+
+def fund(desk: Desk, moves: list[Limit], keep: dict[str, int], policy: Policy = Policy()) -> list[Limit]:
+    """Pays for raises with room that others do not need, the idlest first and no more than is short. `keep` holds
+    what each borrower must be left with; one that is not in it gives nothing. A raise that cannot be paid for
+    takes nothing from anyone, and the check after this refuses it."""
+    limits = {n: b.limit for n, b in desk.borrowers.items()}
+    # Only a cut that will be allowed frees anything.
+    limits |= {m.borrower: m.limit for m in moves if m.borrower in limits and m.limit < limits[m.borrower]
+               and not _refusal(desk, limits, m, policy, set())}
+    raises = [m for m in moves if m.borrower in desk.borrowers and m.limit > desk.borrowers[m.borrower].limit]
+    raised = {m.borrower for m in raises}
+    used = sum(exposure(limits[n], b.drawn) for n, b in desk.borrowers.items())
+    spare = {n: limits[n] - max(keep[n], b.drawn, b.need, 1) for n, b in desk.borrowers.items() if n in keep and n not in raised and not b.stopped}
+    taken: dict[str, int] = {}
+    for move in raises:
+        b = desk.borrowers[move.borrower]
+        short = used + exposure(move.limit, b.drawn) - exposure(b.limit, b.drawn) - desk.funds
+        if short > sum(max(s, 0) for s in spare.values()):
+            continue
+        used += exposure(move.limit, b.drawn) - exposure(b.limit, b.drawn)
+        for name in sorted(spare, key=lambda n: -spare[n]):
+            take = min(short, spare[name])
+            if take > 0:
+                spare[name] -= take
+                taken[name] = taken.get(name, 0) + take
+                short -= take
+                used -= take
+    freed = [Limit(n, limits[n] - t, f"Room it does not need now, lent to another borrower. It keeps {limits[n] - t}.",
+                   ("computed: what it draws, has needed lately and has coming",), idle=True) for n, t in taken.items()]
+    return [m for m in moves if m.borrower not in taken] + freed
 
 
 def check_limits(desk: Desk, moves: list[Limit], policy: Policy = Policy(),
@@ -113,15 +157,11 @@ def _refusal(desk: Desk, now: dict[str, int], move: Limit, policy: Policy, seen:
         return why
     if harsh(move.limit, old) and not move.challenged:
         return "harsh_step_not_challenged"
-    unsure = move.chance is None or move.chance >= policy.unsure_chance
-    most = policy.challenged_increase_pct if move.challenged and not unsure else policy.max_increase_pct
-    if move.limit * 100 > old.limit * (100 + most):
-        return "increase_too_large"
-    if unsure and move.limit * 100 > old.limit * (100 + policy.unsure_increase_pct):
-        return "step_too_large_while_unsure"
+    if move.limit > old.limit and move.limit > most(old, move, policy):
+        return "increase_too_large_for_its_proof"
     if move.limit < old.limit:
-        # Being short of funds stops increases. It is no reason to take room from a borrower with nothing broken.
-        if not (move.lasting and move.chance is not None and move.chance >= policy.failing_chance):
+        # A borrower with nothing broken gives up only room it does not need, and only to pay for another's raise.
+        if not move.idle and not (move.lasting and move.chance is not None and move.chance >= policy.failing_chance):
             return "cut_without_a_lasting_cause"
         if move.limit < old.need:
             return "below_what_it_recently_needed"

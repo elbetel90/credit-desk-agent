@@ -21,13 +21,13 @@ SHAPES = Shapes(
 class Script:
     """Answers by agent. Keeps what each one was shown."""
 
-    def __init__(self, plan, agree=True):
-        self.plan, self.agree, self.seen = plan, agree, []
+    def __init__(self, plan, agree=True, **judged):
+        self.plan, self.agree, self.judged, self.seen = plan, agree, judged, []
 
     def complete(self, *, tier, system, prompt):
         agent = "analyst" if system.startswith("You judge") else "allocator" if system.startswith("You divide") else "challenger"
         self.seen.append((agent, prompt))
-        said = {"analyst": {"chance_of_stopping": 10, "verdict": "trading", "evidence": ["statement week 1"]},
+        said = {"analyst": {"chance_of_stopping": 10, "verdict": "trading", "evidence": ["statement week 1"], **self.judged},
                 "allocator": self.plan, "challenger": {"agree": self.agree, "why": "statement week 1"}}[agent]
         return Answer(json.dumps(said), "scripted", 1, 1, 0.0)
 
@@ -80,14 +80,28 @@ def test_a_week_worked_twice_changes_the_desk_once(quarter):
 
 
 def test_the_challenger_can_stop_a_large_increase(quarter):
-    desk, memory = quarter(Script({"limits": [limit("B01", 1_200)]}, agree=False))
+    desk, memory = quarter(Script({"limits": [limit("B01", 1_200)]}, agree=False, proof="early", proof_record="statement: new receipts"))
     assert desk.limits["B01"] == 1000
     assert any(r["body"].startswith("challenger") for r in memory.journal() if r["tool"].startswith("refused"))
 
 
 def test_the_gate_stops_what_the_challenger_agreed_to(quarter):
-    desk, _ = quarter(Script({"limits": [limit("B01", 9_000)]}))
-    assert desk.limits["B01"] == 1000
+    desk, memory = quarter(Script({"limits": [limit("B01", 9_000)]}))
+    assert desk.limits["B01"] == 1100  # the step that needs no proof
+    assert any(r["tool"] == "corrected:credit_set_limit" for r in memory.journal())
+
+
+@pytest.mark.parametrize("record, limited", [("file: it says orders are waiting", 1100), ("statement: a deposit came in", 1550)])
+def test_what_a_borrower_says_of_itself_is_no_proof(quarter, record, limited):
+    desk, _ = quarter(Script({"limits": [limit("B01", 9_000)]}, proof="proven", proof_record=record, has_to_draw=1_000))
+    assert desk.limits["B01"] == limited
+
+
+def test_the_allocator_sees_requests_and_visits(quarter):
+    model = Script({})
+    quarter(model)
+    shown = next(p for agent, p in model.seen if agent == "allocator")
+    assert "credit_read_file" in shown and "credit_send_officer" in shown
 
 
 def test_without_a_model_budget_every_limit_is_held(quarter):
@@ -152,8 +166,21 @@ def test_the_officer_sees_the_unseen_first_and_not_the_same_thing_thrice():
     seen = {"B02": [(2, "shut")], "B03": [(1, "busy"), (2, "busy")]}
     assert _to_visit(3, judged, Seen(seen)) == ["B04", "B01"]
     assert _to_visit(6, judged, Seen(seen)) == ["B04", "B01", "B02"]
+    assert _to_visit(3, judged, Seen(seen), {"B01"}) == ["B01", "B04"]  # a visit can decide its request
 
 
 def test_a_week_worked_again_sends_no_third_visit(quarter):
     desk, _ = quarter(Script({}), weeks=(1, 1, 1))
     assert len(written(desk, "credit_send_officer")) == 2
+
+
+def test_a_proven_raise_the_allocator_left_out_is_still_put_to_the_challenger(quarter):
+    told = {"proof": "proven", "proof_record": "visit: a deposit slip", "has_to_draw": 1_000}
+    desk, _ = quarter(Script({"limits": [limit("B01", 1_000)]}, **told))
+    assert desk.limits["B01"] == 1550
+
+
+def test_the_challenger_can_refuse_a_raise_the_code_put_forward(quarter):
+    told = {"proof": "proven", "proof_record": "visit: a deposit slip", "has_to_draw": 1_000}
+    desk, _ = quarter(Script({"limits": [limit("B01", 1_000)]}, agree=False, **told))
+    assert desk.limits["B01"] == 1000

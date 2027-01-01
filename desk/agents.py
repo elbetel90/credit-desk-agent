@@ -73,8 +73,8 @@ def brief(judgement: Any) -> Any:
     """A judgement short enough that ten of them fit in one prompt."""
     if not isinstance(judgement, dict):
         return judgement
-    kept = {k: judgement[k] for k in ("week", "chance_of_stopping", "cause", "warning") if k in judgement}
-    kept |= {k: str(judgement[k])[:300] for k in ("verdict", "would_change_if") if judgement.get(k)}
+    kept = {k: judgement[k] for k in ("week", "chance_of_stopping", "cause", "warning", "needed_limit", "proof") if k in judgement}
+    kept |= {k: str(judgement[k])[:300] for k in ("verdict", "would_change_if", "proof_record") if judgement.get(k)}
     kept["evidence"] = [str(i)[:160] for i in (judgement.get("evidence") or [])[:3]]
     return kept
 
@@ -94,14 +94,16 @@ def analyse(model: Model, borrower: str, file: Any, statement: Any, visit: Any, 
     given = {name for name, value in (("file", file), ("statement", statement), ("visit", visit), ("handbook", handbook), ("desk", page),
                                        ("computed", computed), ("closedfiles", closed), ("market", market)) if value}
     return ask(model, "analyst", text, lambda a: type(a.get("chance_of_stopping")) is int and 0 <= a["chance_of_stopping"] <= 100
+               and (a.get("has_to_draw") is None or type(a["has_to_draw"]) is int and a["has_to_draw"] >= 0)
+               and a.get("proof", "none") in ("proven", "early", "none")
                and cites_read(a.get("evidence"), given))
 
 
 def allocate(model: Model, desk: Any, judgements: dict[str, Any], market: Any, lessons: str,
              handbook: Any = None, harsh_left: int | None = None, computed: Any = None,
-             closed: Any = None) -> dict[str, Any] | None:
+             closed: Any = None, requests: Any = None) -> dict[str, Any] | None:
     text = prompt({"Desk": (desk, 3000), "Harsh steps left": (harsh_left, 10), "Judgements": ({n: brief(j) for n, j in judgements.items()}, 14000),
-                   "Facts from the statements": (computed, 9000),
+                   "Requests, file notes and visits": (requests, 9000), "Facts from the statements": (computed, 9000),
                    "Market": (market, 3000), "Handbook": (handbook, 3000), "Closed files of earlier years": (closed, 5000),
                    "Lessons": (lessons, 1500)})
     return ask(model, "allocator", text, lambda a: all(isinstance(a.get(k, []), list) for k in ("limits", "security", "visits"))
@@ -111,8 +113,8 @@ def allocate(model: Model, desk: Any, judgements: dict[str, Any], market: Any, l
 
 
 def challenge(model: Model, borrower: str, old: int, new: int, judgement: Any, statement: Any, closed: Any,
-              file: Any = None, computed: Any = None) -> dict[str, Any] | None:
+              file: Any = None, computed: Any = None, visit: Any = None) -> dict[str, Any] | None:
     text = prompt({"Change": (f"{borrower}: limit {old} to {new}", 100), "Judgement": (judgement, 2000),
-                   "File": (file, 2000), "Computed from the statement": (computed, 2000),
+                   "File": (file, 2000), "Officer's visit": (visit, 1500), "Computed from the statement": (computed, 2000),
                    "Account statement": (statement, 8000), "Closed files of earlier years": (closed, 5000)})
     return ask(model, "challenger", text, lambda a: type(a.get("agree")) is bool)
