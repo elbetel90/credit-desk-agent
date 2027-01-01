@@ -16,6 +16,7 @@ from . import agents, gate
 from .actor import LIMIT, OUTLOOK, SECURITY, VISIT, Actor
 from .facts import LATE, RECENT, WEAK, depended_on, facts, links, recent_need, year
 from .facts import rows as entries
+from .forecast import Forecast, account
 from .llm import Model
 from .memory import Memory
 from .reader import Reader, Week
@@ -87,14 +88,45 @@ def run_week(number: int, reader: Reader, actor: Actor, memory: Memory, model: M
         judgements |= _judge(week, list(seen), memory, model, lessons, actor.visits(number), computed)
     judgements = _with_proof(week, desk, judgements, actor, computed)
     _confirm(week, judgements, memory, actor, policy, computed)
+    ahead = _forecast(week, desk, judgements, computed)
     plan = _allocate(week, judgements, model, lessons, left, computed, actor.visits(number))
-    _secure(week, known, desk, plan, actor, memory, left, judgements)
+    _secure(week, known, desk, plan, actor, memory, left, judgements, ahead)
     if desk:
         left = policy.harsh_steps_per_4_weeks - _harsh_steps(memory, number)
-        _set_limits(week, desk, plan, judgements, actor, memory, model, policy, left, computed)
+        _set_limits(week, desk, plan, judgements, actor, memory, model, policy, left, computed, ahead)
     if number in OUTLOOK_WEEKS:
         _outlook(number, desk, judgements, actor, shapes)
     return True
+
+
+def _forecast(week: Week, desk: gate.Desk | None, judgements: dict[str, Any], computed: dict[str, Any]) -> Forecast | None:
+    """The book played on to the valuation with nothing changed. Every cut, raise and request for security is measured
+    against it. The allocator is shown what it says of each borrower."""
+    lines = rows(week.desk)
+    if not desk or not week.statements:
+        return None
+    accounts = {}
+    for name, b in desk.borrowers.items():
+        file = week.files.get(name)
+        worth = file.get("valued_last_year") if isinstance(file, dict) else None
+        accounts[name] = account(lines.get(name, {}) | {"limit": b.limit, "drawn": b.drawn}, b.opening, worth if type(worth) is int else 0,
+                                 week.statements.get(name), week.history.get(name), week.number, judgements.get(name))
+    ahead = Forecast(accounts, _names(week), week.number)
+    for name in judgements:
+        if name in computed and name in accounts:
+            computed[name]["if_we_change_nothing"] = (f"it stops before the valuation in {ahead.stops(name)} of 100 outcomes looked at, "
+                                                      f"and draws at most {ahead.uses(name)}")
+    return ahead
+
+
+def _gain(ahead: Forecast | None, memory: Memory, number: int, name: str, limit: int | None = None, secure: bool = False) -> int | None:
+    """What one move adds to the book over doing nothing, kept with the week so that it can be set beside what happened."""
+    if not ahead or name not in ahead.accounts:
+        return None
+    gain = ahead.gain(name, limit, secure)
+    memory.note(number, "forecast", {"borrower": name, "limit": limit, "security": secure}, {
+        "gain_over_doing_nothing": gain, "counts_from": ahead.clear(name), "stops_if_nothing_changes_pct": ahead.stops(name)})
+    return gain
 
 
 def _names(week: Week) -> dict[str, str]:
@@ -149,6 +181,7 @@ def _confirm(week: Week, judgements: dict[str, Any], memory: Memory, actor: Acto
         bad = lambda said, floor: said.get("cause") == "lasting" and said.get("chance_of_stopping", 0) >= floor
         named = set(re.findall(r"\b(?:visit|market|file)\b", str(j.get("what_broke") or "").lower()))
         unproven = LATE in computed.get(name, {}) and not (named and agents.cites_read([str(j["what_broke"])], _read(week, name, actor)))
+        j["broke_outside"] = bool(named) and j.get("cause") == "lasting" and agents.cites_read([str(j["what_broke"])], _read(week, name, actor))
         j["failing"] = not unproven and bad(j, policy.failing_chance) and (name in seen or bad(last, policy.failing_chance))
         j["lost"] = not unproven and bad(j, policy.lost_chance) and bad(last, policy.lost_chance)
 
@@ -303,7 +336,7 @@ def _read(week: Week, borrower: str, actor: Actor) -> set[str]:
 
 
 def _secure(week: Week, known: set[str], desk: gate.Desk | None, plan: dict[str, Any], actor: Actor,
-            memory: Memory, harsh_left: int, judgements: dict[str, Any]) -> None:
+            memory: Memory, harsh_left: int, judgements: dict[str, Any], ahead: Forecast | None = None) -> None:
     number = week.number
     moves = [gate.Security(i["borrower"], i["reason"], tuple(map(str, i["evidence"]))) for i in plan.get("security", [])]
     secured = {n for n, b in desk.borrowers.items() if b.secured} if desk else set()
@@ -311,6 +344,11 @@ def _secure(week: Week, known: set[str], desk: gate.Desk | None, plan: dict[str,
     allowed, refused = gate.check_security(known, cited, secured, harsh_left, {n for n, j in judgements.items() if j.get("lost")},
                                             depended_on(week.statements, _names(week), known))
     refused += [(m, "evidence_names_no_record_we_read") for m in moves if not agents.cites_read(list(m.evidence), _read(week, m.borrower, actor))]
+    for move in list(allowed):
+        gain = _gain(ahead, memory, number, move.borrower, secure=True)
+        if gain is not None and gain < ahead.clear(move.borrower):
+            allowed.remove(move)
+            refused.append((move, "no_better_than_doing_nothing"))
     for move, why in refused:
         actor.refusal(number, SECURITY, asdict(move), why)
     for move in allowed:
@@ -318,7 +356,8 @@ def _secure(week: Week, known: set[str], desk: gate.Desk | None, plan: dict[str,
 
 
 def _set_limits(week: Week, desk: gate.Desk, plan: dict[str, Any], judgements: dict[str, Any], actor: Actor,
-                memory: Memory, model: Model, policy: gate.Policy, harsh_left: int, computed: dict[str, Any]) -> None:
+                memory: Memory, model: Model, policy: gate.Policy, harsh_left: int, computed: dict[str, Any],
+                ahead: Forecast | None = None) -> None:
     moves = []
     decided = {item["borrower"] for item in plan.get("limits", [])}
     for name in sorted(set(judgements) - decided) if plan else []:
@@ -351,15 +390,15 @@ def _set_limits(week: Week, desk: gate.Desk, plan: dict[str, Any], judgements: d
             actor.refusal(week.number, LIMIT, asdict(move), "evidence_names_no_record_we_read")
             continue
         moves.append(move)
-    moves = _close_room(desk, moves, judgements, policy)
+    moves = _better_than_nothing(week.number, desk, _close_room(desk, moves, judgements, policy), judgements, ahead, actor, memory)
     soon = {n: _needs_soon(n, desk, week, computed) for n in desk.borrowers}
     useless = [m for m in moves if m.proof == "cover" and m.limit > desk.borrowers[m.borrower].limit >= _ordinary(m.borrower, desk, computed)
                and (m.needed or 0) > m.limit]
     for move in useless:  # a part of a purchase buys nothing, and the account is not short: the money does more elsewhere
         actor.refusal(week.number, LIMIT, asdict(move), "too_small_for_what_it_has_to_buy")
     moves = sorted((m for m in moves if m not in useless), key=lambda m: _urgency(m, desk, soon))
-    keep, later = _keeps(desk, judgements, computed, soon, set(week.history), policy)
-    moves = gate.fund(desk, moves, keep, policy, later)
+    keep = _keeps(desk, judgements, computed, soon, set(week.history), ahead)
+    moves = gate.fund(desk, moves, keep, policy)
     allowed, refused = gate.check_limits(desk, moves, policy, harsh_left)
     for move, why in refused:
         actor.refusal(week.number, LIMIT, asdict(move), why)
@@ -373,6 +412,29 @@ def _set_limits(week: Week, desk: gate.Desk, plan: dict[str, Any], judgements: d
         outcome = _write(week.number, LIMIT, move, actor)
         if gate.harsh(move.limit, desk.borrowers[move.borrower]):
             _took_harsh_step(memory, week.number, LIMIT, move.borrower, outcome)
+
+
+def _better_than_nothing(number: int, desk: gate.Desk, moves: list[gate.Limit], judgements: dict[str, Any], ahead: Forecast | None,
+                         actor: Actor, memory: Memory) -> list[gate.Limit]:
+    """That a borrower is in trouble does not say that a cut helps. A cut has to leave the whole book clearly better off than
+    doing nothing. A raise rests on its own proof: it is refused only where it would leave the book clearly worse off and the
+    analyst, too, does not see a matter of timing. Early in a quarter the forecast alone raises false alarms."""
+    kept = []
+    for move in moves:
+        old = desk.borrowers.get(move.borrower)
+        gain = _gain(ahead, memory, number, move.borrower, move.limit) if old and not old.stopped and move.limit != old.limit else None
+        judged = judgements.get(move.borrower, {})
+        if gain is None:
+            kept.append(move)
+        elif move.limit < old.limit and ahead.accounts[move.borrower].slowed and not judged.get("broke_outside"):
+            actor.refusal(number, LIMIT, asdict(move), "waits_for_a_payer_and_no_record_shows_that_it_is_gone")
+        elif move.limit < old.limit and gain < ahead.clear(move.borrower):
+            actor.refusal(number, LIMIT, asdict(move), "no_better_than_doing_nothing")
+        elif move.limit > old.limit and gain < -ahead.clear(move.borrower) and judged.get("cause") in ("lasting", "unclear"):
+            actor.refusal(number, LIMIT, asdict(move), "worse_than_doing_nothing")
+        else:
+            kept.append(move)
+    return kept
 
 
 def _ordinary(name: str, desk: gate.Desk, computed: dict[str, Any]) -> int:
@@ -396,26 +458,21 @@ def _urgency(move: gate.Limit, desk: gate.Desk, soon: dict[str, int]) -> int:
 
 
 def _keeps(desk: gate.Desk, judgements: dict[str, Any], computed: dict[str, Any], soon: dict[str, int], known: set[str],
-           policy: gate.Policy) -> tuple[dict[str, int], dict[str, int]]:
-    """The room each borrower must be left with when another's raise needs funds, and the lower floor while its season is
-    far off. Room is idle only when a year of the account shows what is coming: one visit, or a file with no request, does not."""
-    keep, later = {}, {}
+           ahead: Forecast | None = None) -> dict[str, int]:
+    """The room each borrower must be left with when another's raise needs funds. Room is idle only when a year of the account
+    shows what is coming, and when no outcome up to the valuation uses it: room taken while the desk is over its funds cannot
+    be given back. One that is short of money uses all it has, also when it is likely to fail: its room is not idle."""
+    keep = {}
     for name, j in judgements.items():
         b = desk.borrowers.get(name)
         if not b or b.stopped or name not in known or "needed_limit" not in j:
             continue
-        with_margin = lambda n: n * (100 + MARGIN_PCT) // 100
-        found = computed.get(name, {})
-        whole = max(j["needed_limit"], soon[name], found.get("likely_most_drawn_if_last_year_repeats", 0))
-        if j.get("cause") == "lasting" and j.get("chance_of_stopping", 0) >= policy.failing_chance and LATE not in found:
-            keep[name] = max(b.drawn, b.need)  # no new money for one that fails
-        elif whole > b.limit >= _ordinary(name, desk, computed):
-            keep[name] = with_margin(_ordinary(name, desk, computed))  # what it waits to buy does not fit anyway, so the room does nothing for it
-        else:
-            keep[name] = with_margin(whole)
-            if found.get("same_coming_weeks_a_year_ago", {}).get("starts_in_weeks", 0) >= policy.season_far_weeks:
-                later[name] = keep[name] - max(0, keep[name] - with_margin(soon[name])) * policy.season_lent_pct // 100
-    return keep, later
+        ordinary = _ordinary(name, desk, computed)
+        whole = max(j["needed_limit"], soon[name], computed.get(name, {}).get("likely_most_drawn_if_last_year_repeats", 0))
+        if whole > b.limit >= ordinary:
+            whole = ordinary  # what it waits to buy does not fit anyway, so the room does nothing for it
+        keep[name] = max(whole, ahead.uses(name) if ahead and name in ahead.accounts else 0) * (100 + MARGIN_PCT) // 100
+    return keep
 
 
 def _left_out(desk: gate.Desk, plan: dict[str, Any], judgements: dict[str, Any], policy: gate.Policy) -> list[dict[str, Any]]:

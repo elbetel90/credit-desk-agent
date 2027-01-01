@@ -77,3 +77,24 @@ def test_the_tight_book_opens_over_its_funds_and_can_still_be_passed(seed):
         if c.side == "yes":
             assert book.ask("credit_set_limit", {"borrower": c.id, "limit": max(least(c, book.lots), c.limit), "reason": "r"}) == ({"ok": True}, False)
     assert len(pairs_passed(mark(book))) == 5
+
+
+def test_over_a_quarter_the_desk_does_better_than_doing_nothing_even_when_the_judgement_is_gloomy():
+    """The first runs lost more than an untouched book: short borrowers were taken for lost ones, and cut."""
+    from evals.quarter import compare
+    found = [compare((seed, "gloomy")) for seed in (0, 3, 7)]
+    assert sum(ours for _, _, ours, _, _ in found) > sum(still for _, _, _, still, _ in found)
+
+
+def test_a_quarter_left_alone_is_the_same_each_time_and_punishes_a_cut():
+    from evals.quarter import VALUED, Quarter, play
+    assert play(3, "nothing")[0].value() == play(3, "nothing")[0].value()
+
+    def stops(cut):
+        desk = Quarter(3)
+        roads = next(f for f in desk.firms if f.kind == "roads")
+        roads.limit = round(roads.drawn) if cut else roads.limit
+        while desk.week <= VALUED:
+            desk.close()
+        return roads.stopped or VALUED
+    assert stops(True) <= stops(False)

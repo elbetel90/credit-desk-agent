@@ -204,19 +204,16 @@ def keeps(computed, judged, known=("B01",), **borrower):
     from desk.week import _keeps
     desk = gate.Desk(10_000, {"B01": gate.Borrower(**{"limit": 5_000, "drawn": 2_000, "need": 2_000, **borrower})}, cap=9_000)
     soon = {"B01": max(2_000, 2_000 + computed.get("same_coming_weeks_a_year_ago", {}).get("extra_drawn_in_the_next_4_weeks", 0))}
-    keep, later = _keeps(desk, {"B01": {"needed_limit": 2_000, **judged}}, {"B01": computed}, soon, set(known), gate.Policy())
-    return keep.get("B01"), later.get("B01")
+    return _keeps(desk, {"B01": {"needed_limit": 2_000, **judged}}, {"B01": computed}, soon, set(known)).get("B01")
 
 
 def test_what_room_a_borrower_is_left_with():
     season = lambda most, starts, near: {"likely_most_drawn_if_last_year_repeats": 2_000 + most, "same_coming_weeks_a_year_ago": {
         "most_extra_drawn": most, "starts_in_weeks": starts, "extra_drawn_in_the_next_4_weeks": near}}
-    assert keeps({}, {}) == (2_200, None)
-    assert keeps({}, {}, known=()) == (None, None)  # nothing shows what is coming, so nothing is taken
-    assert keeps(season(2_000, 2, 2_000), {}) == (4_400, None)  # a near season keeps its room
-    assert keeps(season(2_000, 6, 0), {}) == (4_400, 3_300)  # a far one may lend half of it, last of all
-    assert keeps(season(9_000, 1, 9_000), {}) == (2_200, None)  # a purchase that cannot fit holds no room
-    assert keeps(season(2_000, 2, 2_000), {"cause": "lasting", "chance_of_stopping": 70}) == (2_000, None)
+    assert keeps({}, {}) == 2_200
+    assert keeps({}, {}, known=()) is None  # nothing shows what is coming, so nothing is taken
+    assert keeps(season(2_000, 2, 2_000), {}) == keeps(season(2_000, 6, 0), {}) == 4_400  # a season keeps its room, near or far
+    assert keeps(season(9_000, 1, 9_000), {}) == 2_200  # a purchase that cannot fit holds no room
 
 
 def test_scarce_funds_go_first_to_a_sound_business_about_to_run_out():
@@ -237,8 +234,10 @@ def test_security_waits_for_a_second_week_that_says_lost(quarter):
     lost = Script({"limits": [], "security": [limit("B01", 0)]}, cause="lasting", chance_of_stopping=90)
     desk, _ = quarter(lost, weeks=(1,))
     assert not written(desk, "credit_ask_security")
-    desk, _ = quarter(lost, weeks=(2,))
-    assert [a["borrower"] for a in written(desk, "credit_ask_security")] == ["B01"]
+    desk, memory = quarter(lost, weeks=(2,))
+    why = [r["body"] for r in memory.journal() if r["tool"] == "refused:credit_ask_security"]
+    # Then only the question whether it helps is left. This desk's statements cannot be read, so nothing shows that it does.
+    assert why == ["not_judged_lost", "no_better_than_doing_nothing"] and not written(desk, "credit_ask_security")
 
 
 def test_what_we_did_is_shown_with_what_followed(tmp_path):
