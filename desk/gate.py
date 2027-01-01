@@ -28,7 +28,9 @@ class Desk:
 
 @dataclass(frozen=True)
 class Policy:
-    max_increase_pct: int = 25  # these three are provisional, until CREDIT_POLICY.md is written
+    max_increase_pct: int = 25  # every number here is provisional, until CREDIT_POLICY.md is written
+    challenged_increase_pct: int = 50  # the challenger agreed and the borrower is not unsure
+    failing_chance: int = 60  # from here up, with a lasting cause, no unused room is left
     unsure_chance: int = 20  # a chance of stopping from here up, or none at all, makes a borrower unsure
     unsure_increase_pct: int = 10
     visits_per_week: int = 2
@@ -109,9 +111,10 @@ def _refusal(desk: Desk, now: dict[str, int], move: Limit, policy: Policy, seen:
         return why
     if harsh(move.limit, old) and not move.challenged:
         return "harsh_step_not_challenged"
-    if move.limit * 100 > old.limit * (100 + policy.max_increase_pct):
-        return "increase_too_large"
     unsure = move.chance is None or move.chance >= policy.unsure_chance
+    most = policy.challenged_increase_pct if move.challenged and not unsure else policy.max_increase_pct
+    if move.limit * 100 > old.limit * (100 + most):
+        return "increase_too_large"
     if unsure and move.limit * 100 > old.limit * (100 + policy.unsure_increase_pct):
         return "step_too_large_while_unsure"
     if exposure(move.limit, old.drawn) <= exposure(old.limit, old.drawn):
@@ -124,6 +127,29 @@ def _refusal(desk: Desk, now: dict[str, int], move: Limit, policy: Policy, seen:
         return "central_bank_limit_unknown"
     together = [n for n, b in desk.borrowers.items() if n == move.borrower or old.group and b.group == old.group]
     return "over_central_bank_limit" if sum(used[n] for n in together) > desk.cap else None
+
+
+def trim_groups(desk: Desk, moves: list[Limit]) -> list[Limit]:
+    """Where a borrower or group uses more than the central bank's limit, as drawn amounts can make it,
+    unused room is taken back, the likeliest to stop first. This is never a harsh step: nothing goes below drawn."""
+    if desk.cap is None:
+        return moves
+    final = {m.borrower: m for m in moves}
+    limits = {n: final[n].limit if n in final else b.limit for n, b in desk.borrowers.items()}
+    together: dict[str, list[str]] = {}
+    for name, b in desk.borrowers.items():
+        together.setdefault(b.group or name, []).append(name)
+    for names in together.values():
+        over = sum(exposure(limits[n], desk.borrowers[n].drawn) for n in names) - desk.cap
+        for name in sorted(names, key=lambda n: -((final[n].chance or 0) if n in final else 0)):
+            b = desk.borrowers[name]
+            take = min(over, limits[name] - max(b.drawn, 1))  # a limit of 0 cannot be opened again
+            if take > 0 and not b.stopped:
+                limits[name] -= take
+                over -= take
+                final[name] = Limit(name, limits[name], "Unused room taken back: over the central bank's limit",
+                                    ("desk: limits and drawn amounts",), chance=final[name].chance if name in final else None)
+    return sorted(final.values(), key=lambda m: m.limit > desk.borrowers[m.borrower].limit)  # reductions first
 
 
 def check_security(known: Collection[str], moves: list[Security], secured: Collection[str] = (),

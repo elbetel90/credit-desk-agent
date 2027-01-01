@@ -63,3 +63,13 @@ def test_an_error_inside_the_desks_wrapping_is_an_error():
     assert unwrap(closed, False) == ({"error": "desk_not_open"}, True)
     opened = {"ok": True, "data": {"status": "ok", "response": {"ok": True}}, "error": None}
     assert unwrap(opened, False) == ({"ok": True}, False)
+
+
+def test_a_tick_that_arrives_before_its_session_waits_for_it(tmp_path):
+    store = Store(tmp_path / "door.sqlite")
+    with store.transaction() as db:
+        deliver(db, {"run_id": "r1", "event_id": "e1", "kind": "tick"})
+    assert not store.next_tick()
+    with store.transaction() as db:
+        start_session(db, {"run_id": "r1", "world": {"mcp_url": "https://example.test/mcp"}})
+    assert store.next_tick()

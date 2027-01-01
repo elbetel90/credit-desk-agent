@@ -62,6 +62,13 @@ class Actor:
             rows = db.execute("SELECT borrower, body FROM writes WHERE week = ? AND tool = ?", (week, tool)).fetchall()
         return {r["borrower"]: json.loads(r["body"] or "null") for r in rows}
 
+    def visits(self, week: int) -> dict[str, Any]:
+        """What the officer last saw at each borrower, up to and including this week."""
+        with closing(self.memory.open()) as db:
+            rows = db.execute("SELECT borrower, week, body FROM writes WHERE tool = ? AND state = 'done' AND week <= ? ORDER BY week",
+                              (VISIT, week)).fetchall()
+        return {r["borrower"]: {"week": r["week"], "seen": json.loads(r["body"] or "null")} for r in rows}
+
     def _save(self, key: tuple[int, str, str], args: dict[str, Any], state: str, body: Any = None) -> str:
         with closing(self.memory.open()) as db:
             db.execute("INSERT OR REPLACE INTO writes (week, tool, borrower, args, state, body) VALUES (?,?,?,?,?,?)",
