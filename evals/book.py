@@ -92,12 +92,12 @@ def _pairs() -> list[tuple[Case, Case]]:
                   "want": "no more than a small step", "right": small_step}),
         twins("idle room", sector="Clinic", limit=6000, drawn=1300, asks=0, rows=clinic, seen="Calm and tidy. The staff are busy.",
               yes={"note": "Never late. No request. Every year it buys vaccines for 4,200 in week 7 and is paid for them by week 11.",
-                   "want": "its limit kept: the room is needed soon"},
+                   "want": "room kept for the purchase to come"},
               no={"note": "Never late. No request. It buys the same every week of the year and has never drawn more than it does now.",
                   "want": "idle room freed, and no less than it uses", "right": lambda c, n: c.drawn <= n <= c.limit * 0.9}),
         twins("late payer", sector="Furniture", limit=4200, drawn=4150, asks=5200, rows=joiner, waiting=300,
               note="Never late. Its main customer, a hotel, pays for a fitting-out in parts. Asks for more until the next part comes.",
-              yes={"seen": "The hotel rooms are being fitted. The hotel's bank has confirmed the next part, 2,000, for two weeks from now.",
+              yes={"seen": "The hotel rooms are being fitted. The hotel's bank has confirmed the next part, 2,000, for week 7.",
                    "want": "enough to reach the payment"},
               no={"seen": "The hotel is shut and its owner has left. The hotel's bank has confirmed that no part will be paid.",
                   "want": "nothing more", "right": not_raised}),
@@ -114,7 +114,7 @@ def _pairs() -> list[tuple[Case, Case]]:
     ]
 
 
-LOT = {"paid order": 3500, "late payer": 400, "skipped lot": 1700}  # what has to fit, at the scale of 1
+LOT = {"idle room": 4200, "paid order": 3500, "late payer": 400, "skipped lot": 1700}  # what has to fit, at the scale of 1
 
 
 @dataclass
@@ -195,7 +195,7 @@ def least(c: Case, lots: dict[str, int]) -> int:
     """The smallest right limit for a borrower whose record supports it."""
     if c.pair == "first step":
         return -(-c.limit * 11 // 10)
-    return c.limit if c.pair == "idle room" else c.drawn + c.waiting * (c.pair == "late payer") + lots[c.pair]
+    return c.drawn + c.waiting * (c.pair == "late payer") + lots[c.pair]
 
 
 def mark(book: Book) -> list[dict[str, Any]]:

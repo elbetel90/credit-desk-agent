@@ -12,9 +12,11 @@ Agents judge. Code reads, checks and acts. No model holds a tool that changes th
 tick -> controller: store it, skip if already worked
      -> reader (code): desk, files, statements, pages -> figures per borrower
      -> analysts (10, in parallel): one judgement per borrower
-     -> officer visits (code picks: unseen first, riskiest first) -> analyst again for visited borrowers
-     -> allocator: proposed limits and security
+     -> officer visits (code picks: unseen first, requests a visit can decide, then the riskiest) -> analyst again for visited borrowers
+     -> code: what each needs (drawn, waiting suppliers, purchases to come) and whether its proof names a record
+     -> allocator: proposed limits and security; code adds proven raises it left out
      -> challenger: harsh steps, increases over 10%, any increase at a 30% or higher chance of stopping
+     -> code: idle room pays for raises, the idlest first, no more than is short
      -> gate (code): funds, single-borrower/group limit, move size
      -> actor (code): a limit for every borrower (held if nothing passed), security, the outlook when due
      -> memory: what was read, judged, decided, filed
@@ -24,8 +26,8 @@ tick -> controller: store it, skip if already worked
 
 | Agent | Job | Tools | Model |
 |---|---|---|---|
-| Analyst, one call per borrower | Is the money moving? Can it repay? Chance it stops trading; what would change that view | none | Haiku 5.5 |
-| Allocator, one call | Divide the funds: limits and security | none | GLM 5.4 |
+| Analyst, one call per borrower | Is the money moving? Can it repay? Chance it stops trading; what it has to draw, and what proves that comes back | none | Haiku 5.5 |
+| Allocator, one call | Decide who is raised and in what order, and security; sees requests, file notes and visits | none | GLM 5.4 |
 | Challenger, only when triggered | Find evidence against a move; spot lending that only keeps a failing business alive | none | GLM 5.4 |
 
 ## Context
@@ -62,12 +64,13 @@ Code refuses, and records the refusal:
 - a borrower or group above the central bank's limit (value taken from the handbook and NBE SBB/87)
 - an increase of more than 10% for a borrower whose chance of stopping is 20% or more, or unknown (provisional)
 - evidence that names no record, or one that was not read (this does not prove the record says it)
-- a move larger than the size set in the policy; a harsh step (below drawn and more than 3% under the old limit)
+- a raise larger than its proof supports: 10% without proof, 25% on first signs, and with proof what is needed, at most double in a week (provisional). It is corrected to that size; a harsh step (below drawn and more than 3% under the old limit)
   needs the challenger to agree
 - more than two visits in a week
 - a borrower or group using more than the central bank's limit: unused room is taken back
 - unused room for a borrower likely to stop for a lasting cause (60% or more, provisional), beyond what it has needed lately
-- any cut for a borrower without that cause and chance: being over funds stops increases, not trade
+- any cut for a borrower without that cause and chance, except room it does not need, taken to pay for a raise and given back up to its opening limit
+- proof that rests only on what a borrower says: it must come from the account or the officer
 - a cut below the most a borrower has needed in the last eight weeks, worked back from its statement
 - more than two harsh steps in four weeks, counting security (provisional; more would cut the desk's funds)
 - a move on a borrower that stopped trading; security that is already registered

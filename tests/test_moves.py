@@ -12,11 +12,10 @@ def test_a_quoted_judgement_does_not_spoil_evidence_that_names_a_record():
     assert not agents.cites_read(["judgement: 80%"], {"statement"})
 
 
-def test_a_larger_step_needs_the_challenger_and_a_low_chance():
+def test_the_challenger_cannot_stand_in_for_proof():
     desk = Desk(10_000, {"B01": Borrower(1_000, 900)}, cap=9_000)
-    assert not check_limits(desk, [move("B01", 1_400, challenged=True)])[1]
-    assert check_limits(desk, [move("B01", 1_400, challenged=True, chance=40)])[1]
-    assert check_limits(desk, [move("B01", 1_400)])[1]
+    assert check_limits(desk, [move("B01", 1_400, challenged=True)])[1]
+    assert not check_limits(desk, [move("B01", 1_400, proof="proven", needed=1_400)])[1]
 
 
 def test_a_group_over_the_central_bank_limit_gives_up_unused_room_only():

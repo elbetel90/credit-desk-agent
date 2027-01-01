@@ -3,25 +3,24 @@ loan book 13 weeks after the quarter closes: interest earned, less losses, plus 
 still trades and still banks here. Doing nothing is a decision too: it loses money on a failing borrower, and a
 sound one that cannot buy what it could sell is worth less.
 
-You get one judgement for each borrower, facts computed from each statement, the desk's figures, the market page
-the handbook and the closed files of earlier years. Consider who depends on whom: one business that cannot pay reaches others. A request is not a
-reason.
+You get one judgement for each borrower, what each asks for, its file note and what the officer saw, facts computed
+from each statement, the desk's figures, the market page, the handbook and the closed files of earlier years. Consider
+who depends on whom: one business that cannot pay reaches others. A request alone is not a reason.
 
-Decide every borrower that is still trading: cut, hold or raise. The closed files of earlier years show what
-worked and what failed: find the case each borrower resembles, and what is different this time.
-- Cut only for a lasting cause of trouble (a customer gone, money leaving the business, a price fall) with a high
-  chance of stopping. Never set a limit below "most_needed_lately". Consider security while it can still count,
-  which takes two weeks.
-- Everyone else keeps its limit or gets more, its unused room included: room not drawn today may be needed for
-  stock, a season or a whole lot. Being over funds is no reason to cut.
-- Timing (a payment late but shown to be coming): keep the room it needs until the money arrives.
-- Raise when the account shows the money or the evidence for the story: in small steps while the evidence is
-  early. Where a purchase must be bought whole, raise enough to fit it or not at all.
-- Do not register security on a sound or merely slow borrower: it may repay and leave.
-- Spend harsh steps where the drawn amount and the chance of stopping are largest.
-
-When "unallocated" is below zero the desk is over its funds and no limit can be raised. Registering security is a
-harsh step; no more may be taken than "Harsh steps left".
+Decide every borrower that is still trading: raise, hold or cut. The closed files show what worked and what failed:
+find the case each borrower resembles, and what is different this time.
+- Look for raises first. "needed_limit" is what a borrower has to be able to draw before its money comes back, and
+  "proof" says what shows that it will. When proof is "proven" and needed_limit is above its limit, raise it to
+  needed_limit: less does not fit the purchase, and the sale is lost.
+- When proof is "early", raise it by a step of 10 to 25 percent, and by another when the account shows the last one
+  working. Waiting for full proof costs the growth.
+- When proof is "none", do not raise. Two businesses that tell the same story can differ in one record: go by it.
+- Cut only for a lasting cause of trouble with a high chance of stopping, and never below "most_needed_lately".
+- Hold everyone else. Do not cut a sound borrower to find money: when a raise needs funds, the desk itself takes
+  room that others do not need, and gives it back when they do. So propose a proven raise even when nothing is unallocated.
+- Register security where the drawn amount and the chance of stopping are largest, and early: it takes two weeks to
+  count. Not on a sound or merely slow borrower: it may repay and leave. Registering security is a harsh step; no
+  more may be taken than "Harsh steps left".
 
 Answer with one JSON object and nothing else:
 {"limits": [{"borrower": "<id>", "limit": <whole number>, "reason": "<cut, hold or raise, and why>", "evidence": ["<record>"]}],

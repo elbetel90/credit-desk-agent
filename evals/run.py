@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from desk import llm
@@ -26,22 +27,32 @@ def play(book: Book, model: llm.Model) -> Memory:
     return memory
 
 
+def report(seed: int, model: llm.Model) -> tuple[int, str]:
+    book = make(seed)
+    memory = play(book, model)
+    marks = mark(book)
+    passed = pairs_passed(marks)
+    lines = [f"book {seed}: {len(passed)} of 5 pairs {passed}; {sum(m['right'] for m in marks)} of 10 sides"]
+    for m in marks:
+        said = memory.record(m["id"]) or {}
+        lines.append(f"  {'ok ' if m['right'] else 'BAD'} {m['pair']:12} {m['side']:3} {m['limit']:5} -> {m['new']:5} (drawn {m['drawn']})"
+                     f"{' SECURED' if m['secured'] else ''} | wanted {m['want']} | risk {said.get('chance_of_stopping')} {said.get('cause')}, "
+                     f"has to draw {said.get('has_to_draw')}, {said.get('proof')}: {str(said.get('proof_record'))[:90]}")
+    for r in memory.journal():
+        if r["tool"].startswith(("refused", "corrected")):
+            lines.append(f"  {r['tool']} {str(r['args'])[:80]} | {str(r['body'])[:120]}")
+    return len(passed), "\n".join(lines)
+
+
 def main() -> int:
+    """Books are played side by side: each waits on the model and not on this computer."""
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
     model = llm.connect(live=False)
-    for seed in map(int, sys.argv[1:] or ["1"]):
-        before, book = model.spend.total(), make(seed)
-        memory = play(book, model)
-        marks = mark(book)
-        passed = pairs_passed(marks)
-        print(f"book {seed}: {len(passed)} of 5 pairs {passed}; cost {model.spend.total() - before:.4f} USD of {model.spend.limit - before:.4f} left")
-        for m in marks:
-            said = memory.record(m["id"]) or {}
-            print(f"  {'ok ' if m['right'] else 'BAD'} {m['pair']:12} {m['side']:3} {m['limit']:5} -> {m['new']:5} (drawn {m['drawn']})"
-                  f"{' SECURED' if m['secured'] else ''} | wanted {m['want']} | risk {said.get('chance_of_stopping')} {said.get('cause')}: {str(said.get('verdict'))[:110]}")
-        for r in memory.journal():
-            if r["tool"].startswith("refused"):
-                print("  stopped by code:", r["args"]["move"][:70], "|", str(r["body"])[:110])
+    before, seeds = model.spend.total(), list(map(int, sys.argv[1:] or ["1"]))
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        found = list(pool.map(lambda seed: report(seed, model), seeds))
+    print("\n".join(text for _, text in found))
+    print(f"total: {sum(n for n, _ in found)} of {5 * len(seeds)} pairs; cost {model.spend.total() - before:.4f} USD, {model.spend.limit - model.spend.total():.4f} left")
     return 0
 
 

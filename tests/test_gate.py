@@ -1,4 +1,4 @@
-from desk.gate import (Borrower, Desk, Limit, Security, check_limits, check_outlook, check_security, check_visits)
+from desk.gate import (Borrower, Desk, Limit, Security, check_limits, check_outlook, check_security, check_visits, fund)
 
 DESK = Desk(funds=10_000, cap=5_000, borrowers={
     "B01": Borrower(limit=4_000, drawn=3_000, group="G"),
@@ -18,11 +18,11 @@ def why(*moves, desk=DESK):
 
 
 def test_the_total_may_not_pass_the_funds():
-    assert why(move("B02", 5_000), move("B01", 4_900)) == ["over_funds"]
+    assert why(move("B02", 5_000, proof="early"), move("B01", 4_100)) == ["over_funds"]
 
 
 def test_a_reduction_frees_funds_for_an_increase_in_the_same_week():
-    allowed, refused = check_limits(DESK, [move("B02", 5_000), move("B01", 3_000, **FAILING)])
+    allowed, refused = check_limits(DESK, [move("B02", 5_000, proof="early"), move("B01", 3_000, **FAILING)])
     assert [m.borrower for m in allowed] == ["B01", "B02"] and not refused
 
 
@@ -37,7 +37,7 @@ def test_without_the_central_bank_limit_nothing_is_raised():
 
 
 def test_a_large_increase_is_refused():
-    assert why(move("B03", 1_300)) == ["increase_too_large"]
+    assert why(move("B03", 1_300)) == ["increase_too_large_for_its_proof"]
 
 
 def test_a_harsh_step_needs_the_challenger():
@@ -64,10 +64,40 @@ def test_an_outlook_names_every_borrower():
     assert allowed == {"B01": 10} and ("B03", "no_chance_given") in refused
 
 
-def test_an_unsure_borrower_gets_only_a_small_step():
-    assert why(move("B02", 4_800, chance=20)) == ["step_too_large_while_unsure"]
-    assert why(move("B02", 4_800, chance=None)) == ["step_too_large_while_unsure"]
-    assert why(move("B02", 4_400, chance=20)) == []
+def test_without_proof_a_raise_is_a_small_step():
+    assert why(move("B02", 4_500)) == ["increase_too_large_for_its_proof"]
+    assert why(move("B02", 4_400)) == []
+
+
+def test_the_size_of_a_raise_follows_its_proof():
+    desk = Desk(funds=90_000, cap=50_000, borrowers={"B01": Borrower(limit=1_000, drawn=900)})
+    allowed = lambda limit, **c: not why(move("B01", limit, **c), desk=desk)
+    assert allowed(1_250, proof="early") and not allowed(1_251, proof="early")
+    assert allowed(1_700, proof="proven", needed=1_700) and not allowed(1_701, proof="proven", needed=1_700)
+    assert allowed(2_000, proof="proven", needed=9_000) and not allowed(2_001, proof="proven", needed=9_000)
+
+
+def test_room_taken_is_given_back_up_to_the_opening_limit():
+    desk = Desk(funds=90_000, cap=50_000, borrowers={"B01": Borrower(limit=1_000, drawn=900, opening=3_000)})
+    assert why(move("B01", 3_000), desk=desk) == [] and why(move("B01", 3_001), desk=desk) == ["increase_too_large_for_its_proof"]
+    assert why(move("B01", 3_000, chance=60), desk=desk) == ["increase_too_large_for_its_proof"]
+
+
+FULL = Desk(funds=10_000, cap=9_000, borrowers={"B01": Borrower(4_000, 3_900), "B02": Borrower(4_000, 1_000, need=1_500), "B03": Borrower(2_000, 500)})
+
+
+def test_idle_room_pays_for_a_raise_and_no_more_is_taken_than_is_short():
+    up = move("B01", 6_000, proof="proven", needed=6_000)
+    moves = fund(FULL, [up], {"B01": 6_000, "B02": 1_650, "B03": 2_000})
+    allowed, refused = check_limits(FULL, moves)
+    assert not refused and {m.borrower: m.limit for m in allowed} == {"B01": 6_000, "B02": 2_000}
+    assert fund(FULL, [], {"B02": 1_650}) == []  # nobody gives up room for nothing
+
+
+def test_a_raise_that_cannot_be_paid_for_takes_nothing():
+    up = move("B01", 7_000, proof="proven", needed=7_000)
+    assert fund(FULL, [up], {"B02": 1_650}) == [up]
+    assert why(*fund(FULL, [up], {"B02": 1_650}), desk=FULL) == ["over_funds"]
 
 
 def test_the_first_increase_listed_gets_the_last_of_the_funds():
@@ -98,3 +128,10 @@ def test_no_limit_is_cut_below_what_was_needed_lately():
     desk = Desk(funds=10_000, cap=5_000, borrowers={"B01": Borrower(limit=4_000, drawn=1_000, need=3_000)})
     assert why(move("B01", 2_999, **FAILING), desk=desk) == ["below_what_it_recently_needed"]
     assert why(move("B01", 3_000, **FAILING), desk=desk) == []
+
+
+def test_a_cut_that_will_be_refused_pays_for_nothing():
+    up = move("B01", 5_000, proof="proven", needed=5_000)
+    moves = fund(FULL, [move("B03", 1_000), up], {"B02": 1_650})
+    allowed, refused = check_limits(FULL, moves)
+    assert [m.borrower for m, _ in refused] == ["B03"] and {m.borrower: m.limit for m in allowed} == {"B01": 5_000, "B02": 3_000}
