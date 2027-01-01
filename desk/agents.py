@@ -24,11 +24,12 @@ def cites_read(evidence: Any, read: set[str]) -> bool:
     """Every item names a record, and only records that were read. It does not show that the record says so.
     An item that only quotes our own judgement is passed over: something else must then name a record."""
     if isinstance(evidence, list):
-        evidence = [i for i in evidence if not re.match(r"\s*judge?ment\b", str(i).lower())]
+        evidence = [i for i in evidence if not re.match(r"\s*(?:(?:the|our|a|last|prior|previous|earlier) )*(?:judge?ment|view)\b", str(i).lower())]
     if not isinstance(evidence, list) or not evidence:
         return False
     for item in evidence:
         text = re.sub(r"closed[ -]files?", "closedfiles", str(item).lower())
+        text = re.sub(r"what[ _]the[ _]bank[ _]did", "computed", text)  # a part of the computed facts, under its own name
         named = {r for r in RECORDS if re.search(rf"\b{r}\b", text)}
         if not named or not named <= read:
             return False
@@ -55,7 +56,7 @@ def ask(model: Model, agent: str, text: str, valid: Callable[[dict[str, Any]], b
             answer = reply.text
             wire.log("model", agent=agent, model=reply.model, seconds=round(time.monotonic() - began, 1), system=system,
                      prompt=text, answer=answer)
-            found = json.loads(answer[answer.index("{"):answer.rindex("}") + 1])
+            found, _ = json.JSONDecoder().raw_decode(answer, answer.index("{"))  # whatever follows the object is not read
             if valid(found):
                 return found
             logger.warning("%s: answer has the wrong shape", agent)

@@ -23,16 +23,6 @@ from .tools import TOOLS
 logger = logging.getLogger("desk.relay")
 WAIT_S = 20
 MAX_OUTPUT_BYTES = 64 * 1024
-MOST_HELD_S = 100.0  # a week on the desk is about two minutes
-
-
-def time_left(item: dict[str, Any]) -> float:
-    """How long a reply may be held, from the deadline the relay names, with a margin. Without one: not at all."""
-    given = item.get("deadline_ms")
-    if not isinstance(given, (int, float)):
-        return 0.0
-    seconds = given / 1000 - time.time() if given > 1e11 else given / 1000  # a moment, or a length
-    return max(0.0, min(seconds - max(5.0, seconds * 0.15), MOST_HELD_S))
 
 
 class FrontDoor:
@@ -69,6 +59,7 @@ class FrontDoor:
         return ({} if kind == "webhook" else output), None
 
     def handle(self, item: dict[str, Any]) -> None:
+        """Answered at once: a tick is only stored here, and the worker does the week's work after the reply."""
         message_id = item.get("message_id")
         if not message_id:
             logger.error("item without a message_id")
@@ -83,8 +74,6 @@ class FrontDoor:
         except Exception as e:
             logger.error("item %s failed: %s", message_id, type(e).__name__)
             output, error = None, "failed"
-        if not error and item.get("kind") == "call" and item.get("tool") == "deliver":
-            self.hold(item)
         reply = {"message_id": message_id, **({"error": {"code": error}} if error else {"output": output})}
         outcome = "not_sent"
         for attempt in range(3):  # the first reply wins, so sending it again is safe
@@ -96,19 +85,6 @@ class FrontDoor:
                 time.sleep(self.retry_s * attempt)
         wire.log("relay_reply", reply=reply, outcome=outcome)
         logger.info("%s %s %s -> %s", item.get("kind"), item.get("tool", ""), message_id, error or outcome)
-
-    def hold(self, item: dict[str, Any]) -> None:
-        """A tick is answered when its work is done, so that the desk is looked at after we acted. Never past the deadline."""
-        args = item.get("args") or {}
-        run, event = args.get("run_id") or item.get("run_id"), args.get("event_id")
-        began, most = time.monotonic(), time_left(item)
-        done = False
-        while not self.stopping.is_set() and time.monotonic() - began < most:
-            done = self.store.worked(run, event)
-            if done:
-                break
-            self.stopping.wait(0.5)
-        wire.log("reply_held", event_id=event, seconds=round(time.monotonic() - began, 1), allowed=round(most, 1), work_done=done)
 
     def run(self) -> None:
         """Poll until told to stop. A refused key ends the process; anything else is retried."""

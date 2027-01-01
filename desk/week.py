@@ -364,26 +364,35 @@ def _set_limits(week: Week, desk: gate.Desk, plan: dict[str, Any], judgements: d
         actor.refusal(week.number, LIMIT, name, "no_decision")
     extra = _left_out(desk, plan, judgements, policy)
     instead = {i["borrower"] for i in extra}
+    asked = []  # each change with its size, and whether the challenger has to see it
     for item in [i for i in plan.get("limits", []) if i["borrower"] not in instead] + extra:
         name, new = item["borrower"], item["limit"]
         old = desk.borrowers.get(name)
-        agreed = False
         judged = judgements.get(name, {})
         if old and new > old.limit:
             least = gate.Limit(name, new, item["reason"], (), chance=judged.get("chance_of_stopping"), proof=judged.get("proof", "none"), needed=judged.get("needed_limit"))
             new = min(new, max(gate.most(old, least, policy), old.limit))
             if new != item["limit"]:
                 memory.note(week.number, f"corrected:{LIMIT}", {"borrower": name}, f"{item['limit']} to {new}: all that the proof ({least.proof}) supports")
+        risky = False
         if old:
             risky = new * 100 > old.limit * (100 + RISKY_INCREASE_PCT) or new > old.limit and (
                 judged.get("chance_of_stopping", 100) >= WEAK_CHANCE or "warning" in judged)
-            if risky or gate.harsh(new, old):
-                said = agents.challenge(model, name, old.limit, new, judgements.get(name), week.statements.get(name), week.pages.get("closed-files"),
-                                        week.files.get(name), computed.get(name), actor.visits(week.number).get(name))
-                agreed = bool(said and said["agree"])
-                if not agreed:
-                    actor.refusal(week.number, LIMIT, item, f"challenger: {said['why'] if said and 'why' in said else 'no answer'}")
-                    continue
+            risky = risky or gate.harsh(new, old)
+        asked.append((item, name, new, risky))
+
+    def challenged(one: tuple[dict[str, Any], str, int, bool]) -> dict[str, Any] | None:
+        _, name, new, risky = one
+        return agents.challenge(model, name, desk.borrowers[name].limit, new, judgements.get(name), week.statements.get(name), week.pages.get("closed-files"),
+                                week.files.get(name), computed.get(name), actor.visits(week.number).get(name)) if risky else None
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        answers = list(pool.map(challenged, asked))
+    for (item, name, new, risky), said in zip(asked, answers):
+        judged, agreed = judgements.get(name, {}), bool(said and said["agree"])
+        if risky and not agreed:
+            actor.refusal(week.number, LIMIT, item, f"challenger: {said['why'] if said and 'why' in said else 'no answer'}")
+            continue
         move = gate.Limit(name, new, item["reason"], tuple(map(str, item["evidence"])), agreed,
                           judged.get("chance_of_stopping"), bool(judged.get("failing")), judged.get("proof", "none"), judged.get("needed_limit"))
         if not agents.cites_read(item["evidence"], _read(week, name, actor)):
