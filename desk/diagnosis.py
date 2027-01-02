@@ -59,6 +59,7 @@ class Signs:
     slowed: dict[str, Slowed] = field(default_factory=dict)
     leaving: dict[str, tuple[float, float]] = field(default_factory=dict)  # a customer that fades little by little: now, once
     shrinking: dict[str, tuple[float, float]] = field(default_factory=dict)  # other trade that does
+    goods: str = ""  # the largest purchase that it can bring down when it sells less
     round_trip: dict[str, float] = field(default_factory=dict)  # the share of the receipts that only goes round
     season: dict[int, float] = field(default_factory=dict)  # week: money out beyond the usual, as a year ago
     lots: dict[int, float] = field(default_factory=dict)  # week: a purchase it makes only when there is room
@@ -213,8 +214,9 @@ def read(statement: Any, history: Any, week: int, names: set[str] = frozenset(),
         if party in signs.costs:
             signs.costs[party] = Flow(max(signs.costs[party].level, signs.pays[party].level))
     goods = [p for (way, p) in flows if way == "out" and p in signs.costs and p not in names and p not in signs.whole and p not in signs.round_trip]
+    signs.goods = max(goods, key=lambda p: signs.costs[p].level, default="")
     if signs.leaving and not signs.round_trip and goods:
-        largest = signs.costs[max(goods, key=lambda p: signs.costs[p].level)]
+        largest = signs.costs[signs.goods]
         gone = sum(once for _, once in signs.leaving.values())  # in the end it buys less by no more than what its customers took away
         largest.slope = min(largest.slope, -min(gone / SPAN, BUYS_LESS * largest.level))
     if signs.sales and signs.season and sum(signs.season.values()) > 2 * sum(f.level for f in signs.costs.values()) * len(signs.season):
@@ -292,6 +294,9 @@ def tell_apart(all_signs: dict[str, Signs], statements: dict[str, Any], week: in
                 now += sum(paid.get(w, 0) for w in range(start, week)) / max(week - start, 1)
             nothing = slow.last < 0.02 * slow.usual
             slow.kind = LATE if was and now >= 0.5 * was else GONE if nothing else WEAK if was else UNSEEN  # one that is only late still sends a little
+            if slow.kind != LATE and signs.goods in signs.costs:  # it sells less to this payer from now on, and buys less for it
+                largest = signs.costs[signs.goods]
+                largest.slope = min(largest.slope, -BUYS_LESS * largest.level)
             moved = SAID.get(said.get("cause"), 0)
             slow.back = min(max(RETURNS[slow.kind] + (min(moved, 0) if slow.kind == GONE else moved), 0.05), 0.95)  # silence is not a matter of timing
             if said.get("broke_outside") and slow.kind != LATE:

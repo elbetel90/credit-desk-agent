@@ -167,6 +167,7 @@ def test_the_officer_sees_the_unseen_first_and_not_the_same_thing_thrice():
     assert _to_visit(3, judged, Seen(seen)) == ["B04", "B01"]
     assert _to_visit(6, judged, Seen(seen)) == ["B04", "B01", "B02"]
     assert _to_visit(3, judged, Seen(seen), {"B01"}) == ["B01", "B04"]  # a visit can decide its request
+    assert _to_visit(3, judged, Seen(seen), {"B04"}, {"B01"}) == ["B01", "B04"]  # the papers of a payer that broke off come before a request
 
 
 def test_a_week_worked_again_sends_no_third_visit(quarter):

@@ -32,6 +32,9 @@ class Plan:
     stops_still: dict[str, int] = field(default_factory=dict)  # and with nothing changed
 
 
+PARTS = (0.6, 0.7, 0.8, 0.9)  # of what new trade would draw if all of its request were lent
+
+
 class Planner:
     def __init__(self, accounts: dict[str, Account], names: dict[str, str], week: int, funds: int, group_cap: int | None = None):
         self.accounts, self.names, self.week, self.funds, self.cap = accounts, names, week, funds, group_cap
@@ -53,7 +56,7 @@ class Planner:
         return self._seen[key]
 
     def _choices(self, free: list[End]) -> dict[str, list[float]]:
-        """For each borrower: no more than it draws, what it has, and what it would need if money were no matter."""
+        """For each borrower: no more than it draws, what it has, and what it would need if money were no matter. For new trade also less than that."""
         found = {}
         for n in self.live:
             a = self.accounts[n]
@@ -67,6 +70,8 @@ class Planner:
             lots = sorted(a.signs.lots) if a.committed else []
             room = a.drawn + a.waiting + max(sum(f.level for f in a.signs.costs.values()) - sum(f.level for f in a.signs.pays.values()), 0) * 4
             steps = {min(max((room + LOT_ROOM * sum(a.signs.lots[w] for w in lots[:k])) * ROOM, a.drawn), top) for k in range(1, len(lots))}
+            if a.venture > 0:  # new trade that closes the gap needs less than the whole request
+                steps |= {min(a.drawn + part * (max(most, a.drawn) - a.drawn), top) for part in PARTS}
             found[n] = sorted(steps | {max(float(a.drawn), self.floors.get(n, 0)), float(max(a.limit, a.drawn)), min(max(usual, a.drawn), top), min(max(most, a.drawn), top), min((a.drawn + most) / 2, top)})
         return found
 

@@ -1,6 +1,6 @@
 # Credit desk: design
 
-Status: thirteen practice runs, all scored 0. In the last one the allocator's broken answers pushed week 2's limits into week 3, and the one raise that mattered was refused. Both are changed since; the change has not yet been in a run.
+Status: fourteen practice runs, all scored 0. In the last one every limit was set in time, but the two visits of week 1 missed the borrowers whose payers had broken off, and the one that asked for new trade got no first step. Both are changed since; the change has not yet been in a run.
 
 ## Rule of the design
 
@@ -12,7 +12,7 @@ Agents judge. Code reads, checks and acts. No model holds a tool that changes th
 tick -> controller: store it, skip if already worked
      -> reader (code): desk, files, statements, pages -> figures per borrower
      -> analysts (10, in parallel): one judgement per borrower
-     -> officer visits (code picks: unseen first, requests a visit can decide, then the riskiest) -> analyst again for visited borrowers
+     -> officer visits (code picks: unseen first; whose payer broke off, requests a visit can decide, then the riskiest) -> analyst again for visited borrowers
      -> code: what each needs (drawn, waiting suppliers, purchases to come) and whether its proof names a record
      -> code: the year before, who pays whom among the borrowers, likely drawn in 4 weeks, and what our own acts led to
      -> diagnosis (code): what kind of trouble each account shows
@@ -72,7 +72,7 @@ outside the account (visit, file, market) can nearly rule it out.
 
 - a loss is charged also to those who live on the borrower's payments, and one that cannot repay at the end counts as lost
 - papers the officer saw decide about a late payer: approved by the payer, it paid in all seven saved accounts carried to that week, 11 weeks after it broke off; not signed, it never paid (four accounts, closed file 9). One that pays others less too pays only about 30% of what it owes (two accounts)
-- what was spent on new trade is expected to sell three weeks later (closed file 2), until its receipts show
+- what was spent on new trade brings back half of it a week from the third week on (closed file 2). With that the forecast also gives back the weekly limits of the building supplier in the brief's quarter, which lived on about 70% of its request
 - each agent has to answer in time (50, 75 and 95 seconds into a two-minute week); without the allocator the plan is carried out as it is
 - a raise that is more than the desk says is free is made smaller, not lost
 - only a need with a date, a season, keeps its room empty. Room kept for one is room another cannot draw, and a desk over its funds can raise nobody
@@ -84,11 +84,13 @@ outside the account (visit, file, market) can nearly rule it out.
 - funds that lie idle may pay for such lots also when the gain is small, if no outcome is the worse for it
 - the funds of a raise that the challenger turns down go to the next best use in the same week
 - a payer that came back counts at its usual sum; one that sends nothing at all is gone (0 of 4 in our runs returned, against 6 of 16 that still sent a little)
-- a borrower that loses its customer may get a small first step (`trial`, 5% of what it asks) towards new trade. The account decides the next: money spent on something new opens it, cash drawn ends it
+- a borrower that loses its customer may get a small first step (`trial`, 5% of what it asks) towards new trade. The account decides the next: money spent on something new opens it, cash drawn ends it, and the forecast counts on that
 - if no plan is clearly better than doing nothing (2% of what is drawn), every limit stays
 
-What it is worth. `python -m evals.quarter` plays whole quarters on an invented desk. On 20 new books with fair judgement this version leaves about -600 a book,
-the version before it -3,400 (+2,800, give or take 1,400). The late payer's week in that desk was first set to what nine saved accounts show; with a looser guess the two could not be told apart.
+What it is worth. `python -m evals.quarter` plays whole quarters on an invented desk. On 16 new books with fair judgement this version leaves about 4,700 a book,
+the version before it 2,300 (+2,400, give or take 1,700: likely better, not proven). That desk first let new trade bring back 20 to 40%; there this version did no better than the one before
+(-300, give or take 3,400). We set it to the half that closed file 2 and the brief both show.
+On the same 16 books doing nothing leaves -2,000. The gain comes from the books where the new trade is real (+14,300 a book over doing nothing, against +800 where it is false). Where the analyst calls every short borrower lost, the desk is no better than doing nothing (8 books): a known weakness.
 One book moves by up to 15,000 on whether a story of new trade is true. Tried and dropped: limits set by a borrower's class (`desk/classes.py` is now only a label),
 a reserve of funds, and lending out the room of a season. That desk was written by us from the same runs: this is no proof of a score.
 
