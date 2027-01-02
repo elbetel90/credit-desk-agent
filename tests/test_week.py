@@ -267,3 +267,37 @@ def test_the_funds_of_a_raise_that_was_turned_down_go_to_the_next_best_use():
     plan = planner(9_000, B01=exporter(), B02=firm(drawn=5_000, limit=5_200, opening=5_200))
     plan.refused.add("B01")
     assert plan.best().limits["B01"] == 1_300  # no second try for the one that was turned down
+
+
+def test_a_model_that_is_too_slow_does_not_hold_up_the_week(monkeypatch):
+    import time
+
+    from desk import agents
+
+    class Slow:
+        def complete(self, **_):
+            time.sleep(3)
+
+    monkeypatch.setattr(agents, "ANSWER_BY", {"allocator": 2.2})
+    monkeypatch.setattr(agents, "_week_began", [time.monotonic()])
+    began = time.monotonic()
+    assert agents.ask(Slow(), "allocator", "", lambda a: True) is None and time.monotonic() - began < 2.8
+
+
+def test_a_raise_is_made_as_far_as_the_desk_says_it_is_free(quarter, monkeypatch):
+    from desk import week as weeks
+
+    sent = []
+    monkeypatch.setattr(weeks.gate, "trim_groups", lambda desk, allowed: [weeks.gate.Limit("B01", 1_500, "x", ("desk: y",))])
+    real = weeks._write
+    monkeypatch.setattr(weeks, "_write", lambda number, tool, move, actor: sent.append(getattr(move, "limit", None)) or real(number, tool, move, actor))
+    read = weeks.Reader.read_week
+
+    def less_free(self, number):
+        found = read(self, number)
+        found.desk["unallocated"] = 200
+        return found
+
+    monkeypatch.setattr(weeks.Reader, "read_week", less_free)
+    quarter(Script({"limits": []}))
+    assert sent == [1_200]

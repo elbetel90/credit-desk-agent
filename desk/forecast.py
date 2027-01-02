@@ -28,7 +28,8 @@ REGAINED, REGAINED_AFTER = 0.95, 9  # the rest was unsold "for two months" (clos
 SOLD_AFTER, MARGIN, UNPROVEN = 7, 1.19, 0.9  # a purchase made whole: weeks until it is sold, for what part of its cost, and that without a buyer who committed
 LOST_SALE = 0.6  # part of an everyday lot that was skipped which is missing from the next week's sales: some is sold from stock
 LOT_ROOM = 1.3  # this year's lot may be dearer than last year's
-SOONEST, LATEST = 9, 16  # weeks from the one in which a payer broke off to the one in which it catches up
+SOONEST, LATEST = 10, 13  # weeks from the one in which a payer broke off to the one in which it catches up: 11 in all nine saved accounts that lived to see it, and in closed file 6
+PART_OWED, PART_USUAL = 0.3, 0.73  # one that pays others less too, or that no other account shows paying, sends only this part of what it owes, and then of what was usual (two saved accounts)
 OUTCOMES = 40
 CANNOT_REPAY = 0.012  # one whose debt still grows by more than this part of its opening limit a week before the valuation cannot repay. Not of its debt: lending more would make it look better
 LOOKS_BACK = 8  # weeks before the valuation over which that is seen: one that buys in lots owes more in one week and less in the next
@@ -57,6 +58,9 @@ class Account:
     asked: float | None = None  # the limit its file asks for; None: not known
     works: float = 0.5  # chance that this new trade is real
     tried: bool = False  # the first step was made
+    paid: dict[int, float] = field(default_factory=dict)  # week: spent on new trade already, by its account
+    sells: float = 0.0  # what new customers pay in a week so far, where the signs do not count it yet
+    counted: bool = False  # the signs count them: what was spent is then no longer a forecast
     wait: int = 0  # no further step before this week: what the last one was spent on has to show first
     dearer: dict[int, float] = field(default_factory=dict)  # week: the price of what it buys in whole lots, as a part of now's
 
@@ -87,7 +91,7 @@ def outcomes(accounts: dict[str, Account], week: int, seed: int = 0, count: int 
     for name, a in sorted(accounts.items()):
         for payer in a.signs.slowed if not a.stopped else ():
             who[payer].append(name)
-    new = [n for n, a in sorted(accounts.items()) if a.venture and not a.stopped]
+    new = [n for n, a in sorted(accounts.items()) if (a.venture or a.paid) and not a.stopped]
     found = []
     for _ in range(count if who or new else 1):
         one = {(n, VENTURE): 1 for n in new if draw.random() < accounts[n].works}
@@ -182,13 +186,16 @@ def play(accounts: dict[str, Account], names: dict[str, str], week: int, returne
                 if at is None or now < at:
                     money += slow.now if slow.kind != GONE else 0
                 else:
-                    money += slow.usual * 0.95 + (slow.owed + (slow.usual - slow.now) * (at - week) if now == at else 0)
+                    owed, usual = (1, 0.95) if slow.kind == LATE else (PART_OWED, PART_USUAL)
+                    money += slow.usual * usual + (owed * (slow.owed + (slow.usual - slow.now) * (at - week)) if now == at else 0)
             if n in secure and now < week + SHUNNED_WEEKS:
                 money *= SHUNNED
             net[n] = known.net[n][t] - money + unpaid.pop(n, 0.0) - sales.pop((n, now), 0.0)
             if n in secure and now < week + SHUNNED_WEEKS:
                 net[n] += sum(f.at(t + 1) for p, f in s.pays.items() if p not in names.values()) * (1 - SHUNNED)
-            net[n] -= sum(x for w, x in spent[n] if now - w >= SELLS_AFTER) * BRINGS if (n, VENTURE) in returned else 0
+            if (n, VENTURE) in returned:
+                before = 0 if a.counted else max(sum(x for w, x in a.paid.items() if now - w >= SELLS_AFTER) * BRINGS, a.sells)
+                net[n] -= before + sum(x for w, x in spent[n] if now - w >= SELLS_AFTER) * BRINGS
             lot[n] = s.lots.get(now, 0) * LOT_ROOM if a.committed else 0
             # After the first step its account shows whether it is real; only then come the others.
             tried = a.tried or spent[n]

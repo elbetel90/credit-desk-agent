@@ -6,6 +6,7 @@ import json
 import logging
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from pathlib import Path
 from typing import Any, Callable
 
@@ -15,6 +16,31 @@ from .llm import Model, ModelError, SpendLimit
 logger = logging.getLogger("desk.agents")
 PROMPTS = Path(__file__).parent / "prompts"
 TIERS = {"analyst": "analyst", "allocator": "judge", "challenger": "judge"}  # which model in models.yaml answers
+
+
+# Seconds after the start of a week by which each has to have answered. A week lasts two minutes, and a limit set after it counts for the next.
+ANSWER_BY = {"analyst": 50, "allocator": 75, "challenger": 95}
+_week_began: list[float] = []
+
+
+def week_begins() -> None:
+    _week_began[:] = [time.monotonic()]
+
+
+def _in_time(agent: str, call: Callable[[], Any]) -> Any:
+    """The answer, or a ModelError when it is not there in time. The call itself may still end later, and its cost is counted then."""
+    if not _week_began:
+        return call()
+    left = ANSWER_BY[agent] - (time.monotonic() - _week_began[0])
+    if left < 2:
+        raise ModelError("no time left this week")
+    pool = ThreadPoolExecutor(max_workers=1)
+    try:
+        return pool.submit(call).result(timeout=left)
+    except TimeoutError:
+        raise ModelError("no answer in time") from None
+    finally:
+        pool.shutdown(wait=False)
 
 
 RECORDS = ("statement", "file", "visit", "handbook", "closedfiles", "market", "desk", "computed")
@@ -52,7 +78,7 @@ def ask(model: Model, agent: str, text: str, valid: Callable[[dict[str, Any]], b
     for _ in range(2):
         began = time.monotonic()
         try:
-            reply = model.complete(tier=TIERS[agent], system=system, prompt=text)
+            reply = _in_time(agent, lambda: model.complete(tier=TIERS[agent], system=system, prompt=text))
             answer = reply.text
             wire.log("model", agent=agent, model=reply.model, seconds=round(time.monotonic() - began, 1), system=system,
                      prompt=text, answer=answer)
@@ -97,6 +123,7 @@ def analyse(model: Model, borrower: str, file: Any, statement: Any, visit: Any, 
     return ask(model, "analyst", text, lambda a: type(a.get("chance_of_stopping")) is int and 0 <= a["chance_of_stopping"] <= 100
                and (a.get("has_to_draw") is None or type(a["has_to_draw"]) is int and a["has_to_draw"] >= 0)
                and a.get("proof", "none") in ("proven", "early", "cover", "none")
+               and a.get("papers", "none") in ("confirmed", "unconfirmed", "none")
                and cites_read(a.get("evidence"), given))
 
 

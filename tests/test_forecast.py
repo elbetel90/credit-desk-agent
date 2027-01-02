@@ -90,3 +90,12 @@ def test_a_supplier_sells_to_others_what_its_stopped_customer_took():
 def test_a_sound_borrower_short_in_its_season_repays_and_leaves_and_is_not_counted_as_stopped():
     found = still(B01=firm(season={3: 900, 4: 900, 5: 900}, sales={9: 1_400, 10: 1_400}))
     assert not found.stops and not found.lost and found.drawn["B01"] == 0 and found.value < 50
+
+
+def test_what_was_spent_on_new_trade_is_expected_to_sell():
+    from desk.forecast import VENTURE
+
+    spent = lambda **over: firm(pays={"Shops": 60.0}, paid={1: 200.0}, works=0.9, **over)
+    sells = still({("B01", VENTURE): 1}, B01=spent())
+    assert "B01" in still(B01=spent()).stops and not sells.stops and not sells.lost
+    assert "B01" in still({("B01", VENTURE): 1}, B01=spent(counted=True)).stops  # its receipts are then in the account, and not counted twice

@@ -63,6 +63,7 @@ class Shapes:
 def run_week(number: int, reader: Reader, actor: Actor, memory: Memory, model: Model, shapes: Shapes,
              policy: gate.Policy = gate.Policy(), lessons: str = "") -> bool:
     """False when the desk could not be read, so that the week is tried again."""
+    agents.week_begins()
     reader.open()
     if number > LAST_WEEK:  # only to record who stopped trading; there is nothing left to decide
         reader.call(number, "credit_read_desk")
@@ -184,6 +185,10 @@ def _tries(memory: Memory) -> dict[str, list[int]]:
 def _new_trade(a: Account, asks: int, judged: dict[str, Any], tries: list[int], week: int, statement: Any = None, history: Any = None) -> None:
     """One that loses a main customer and asks for money to build new trade gets a small first step. What its account shows of
     that step decides about the next: one in two such stories was true (closed files 2 and 3)."""
+    if tries and diagnosis.spent_on(statement, tries[0], week, history):
+        a.paid, a.sells = diagnosis.new_trade(a.signs, statement, tries[0], week, history)
+        before = {p for w, way, p, _ in diagnosis.rows(history) + diagnosis.rows(statement) if way == "in" and w < tries[0]}
+        a.counted, a.works = any(p not in before for p in a.signs.pays), 0.9
     lost = sum(was for _, was in a.signs.leaving.values())
     trade = sum(f.level for f in a.signs.pays.values()) + lost
     if asks <= a.limit or a.signs.round_trip or a.signs.lots or lost * 100 < LEFT_PCT * trade:
@@ -317,6 +322,8 @@ def _with_proof(week: Week, desk: gate.Desk | None, judgements: dict[str, Any], 
     found = {}
     for name, judged in judgements.items():
         judged, old = dict(judged), desk.borrowers.get(name) if desk else None
+        if name not in actor.visits(week.number):
+            judged.pop("papers", None)  # nobody has seen any
         record = str(judged.get("proof_record") or "")
         if judged.get("proof", "none") != "none" and not (agents.cites_read([record], _read(week, name, actor)) and (
                 {"statement", "visit", "computed"} & set(record.lower().replace(":", " ").replace(",", " ").split()))):
@@ -510,9 +517,20 @@ def _set_limits(week: Week, desk: gate.Desk, said: dict[str, Any], judgements: d
         if name not in moved and not old.stopped:
             verdict = judgements.get(name, {}).get("verdict") or "no judgement this week"
             allowed.append(gate.Limit(name, old.limit, f"Held: {verdict}", tuple(map(str, judgements.get(name, {}).get("evidence") or ["desk figures"]))))
+    free = week.desk.get("unallocated") if isinstance(week.desk, dict) else None
     for move in gate.trim_groups(desk, allowed):
-        outcome = _write(number, LIMIT, move, actor)
         old = desk.borrowers[move.borrower]
+        more = gate.exposure(move.limit, old.drawn) - gate.exposure(old.limit, old.drawn)
+        if move.limit > old.limit and type(free) is int and more > free:  # what the desk says is free, not our sum, decides: a smaller raise is better than none
+            fits = max(move.limit - (more - max(free, 0)), old.limit)
+            memory.note(number, f"corrected:{LIMIT}", {"borrower": move.borrower}, f"{move.limit} to {fits}: the desk has {free} free")
+            move = replace(move, limit=fits)
+        outcome = _write(number, LIMIT, move, actor)
+        answer = actor.made(number, LIMIT).get(move.borrower)
+        if isinstance(answer, dict) and type(answer.get("unallocated")) is int:
+            free = answer["unallocated"]
+        elif type(free) is int and outcome == "done":  # the desk did not say: our own sum
+            free -= gate.exposure(move.limit, old.drawn) - gate.exposure(old.limit, old.drawn)
         if gate.harsh(move.limit, old):
             _took_harsh_step(memory, number, LIMIT, move.borrower, outcome)
         if planner and move.limit > old.limit and planner.accounts[move.borrower].venture > 0 and outcome in ("done", "unsure"):

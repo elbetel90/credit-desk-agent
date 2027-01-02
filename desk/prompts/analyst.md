@@ -24,7 +24,7 @@ Answer with one JSON object and nothing else:
  "evidence": ["<record, week and what it shows>"], "contradictions": ["<where two records differ>"],
  "would_change_if": "<what would reverse this view>",
  "cause": "<lasting, timing, unclear or none>", "what_broke": "<the record and what it shows, or empty>",
- "has_to_draw": <whole number>, "proof": "<proven, early, cover or none>", "proof_record": "<the record and what it shows>"}
+ "papers": "<confirmed, unconfirmed or none>", "has_to_draw": <whole number>, "proof": "<proven, early, cover or none>", "proof_record": "<the record and what it shows>"}
 "cause" says why the business is short of money. "lasting" only when you can name in "what_broke" the record that shows it: a main source of
 money gone or much smaller, money taken out of the business, or a price fall it cannot pass on. "timing" when a
 payment is late or irregular and there is reason to expect it, when a season has yet to pay, or when customers who still
@@ -38,6 +38,9 @@ able to pay: that is "timing" and "cover", unless the visit, the file or the mar
 again, such as work ended, a dispute, or custom moved elsewhere. Then it is "lasting", whoever else it pays. When it has
 stopped paying others too, it is likely gone. What a payer does elsewhere is only a sign: a record about this business itself, such as a payment its
 bank confirmed or refused, outranks it both ways.
+"papers" is about money it waits for from a customer that now pays much less than it did. It says what the officer saw of the papers behind that money:
+"confirmed" when they show that the payer itself has approved or signed for it, "unconfirmed" when the payer's signature or approval is missing, and "none"
+when there was no visit, or the officer saw no such papers.
 "has_to_draw" is how much more than it draws today it will have to draw before its money comes back: the purchases,
 stock or weekly shortfall it must pay for in the coming weeks. It is the most it will have out at one time: take off
 only money that comes in before the purchase has to be paid, never the sales that the purchase makes possible. Count a lot that is sold

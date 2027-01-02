@@ -25,6 +25,8 @@ LATE, WEAK, GONE, UNSEEN = "late", "weak", "gone", "unseen"
 # Chance that a payer that broke off pays again. Provisional: from the closed files, checked against the saved practice runs.
 RETURNS = {LATE: 0.85, WEAK: 0.45, GONE: 0.1, UNSEEN: 0.45}
 SAID = {"timing": 0.15, "lasting": -0.15}  # what the analyst's reading moves it by
+PAPERS = {"confirmed": 0.95, "unconfirmed": 0.05}  # what the officer saw of the papers behind the money: signed by the payer, it paid in seven of seven accounts carried to its week; unsigned, never
+OVERDUE = 14  # weeks after it broke off
 SHOWN_GONE = 0.3  # the chance is multiplied by this when a record outside the account shows that it is over
 
 
@@ -232,6 +234,18 @@ def spent_on(statement: Any, since: int, week: int, history: Any = None) -> bool
     return True if new else None
 
 
+def new_trade(signs: Signs, statement: Any, since: int, week: int, history: Any = None) -> tuple[dict[int, float], float]:
+    """What was spent on new trade since the first step, by week, and what its new customers pay in a week that `signs` does not count yet."""
+    found = sorted({r for r in rows(history) + rows(statement) if r[0] < week})
+    old = {(way, party) for w, way, party, _ in found if w < since}
+    spent: dict[int, float] = {}
+    for w, way, party, n in found:
+        if way == "out" and (way, party) not in old and party not in signs.costs:
+            spent[w] = spent.get(w, 0.0) + n
+    fresh = {party for _, way, party, _ in found if way == "in" and (way, party) not in old and party not in signs.pays}
+    return spent, sum(n for w, way, party, n in found if way == "in" and party in fresh and w >= week - 2) / 2
+
+
 def sold_elsewhere(signs: Signs, statement: Any, week: int, stopped: dict[str, int], names: set[str], after: int) -> None:
     """For a supplier whose customer stopped trading. Until what that customer took can be seen sold to others, the customer counts at
     what it used to pay, and the forecast says what part returns and when. Once it is seen, the account itself speaks.
@@ -282,3 +296,5 @@ def tell_apart(all_signs: dict[str, Signs], statements: dict[str, Any], week: in
             slow.back = min(max(RETURNS[slow.kind] + (min(moved, 0) if slow.kind == GONE else moved), 0.05), 0.95)  # silence is not a matter of timing
             if said.get("broke_outside") and slow.kind != LATE:
                 slow.back *= SHOWN_GONE
+            if week <= slow.since + OVERDUE:  # after that, a payer with good papers should have paid
+                slow.back = PAPERS.get(said.get("papers"), slow.back)
