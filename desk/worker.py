@@ -14,6 +14,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
+from statistics import median
 from typing import Any, Callable
 
 from . import llm, wire
@@ -53,20 +54,21 @@ def week_of(tick: dict[str, Any]) -> int | None:
 
 def clock(messages: list[dict[str, Any]]) -> tuple[float | None, float | None]:
     """When this week began, and how many real seconds it lasts. A week closes at midnight of the run's own time (handbook), on the day its
-    note names or else the same day. How fast that time runs is measured between the last two messages. What is not known is None."""
+    note names or else the same day. How fast that time runs is the middle one of what was measured between its weeks, and a message
+    that came late is put back to when it was due. What is not known is None."""
     try:
-        at = [(datetime.fromisoformat(m["virtual_now"]), float(m[RECEIVED])) for m in messages[-2:]]
-        (before, sent), (now, came) = at
-        began = time.monotonic() - max(time.time() - came, 0)
-        pace = (now - before).total_seconds() / (came - sent)
+        at = [(datetime.fromisoformat(m["virtual_now"]), float(m[RECEIVED])) for m in messages]
+        now, came = at[-1]
+        weeks = at[1:] if len(at) > 2 else at  # the start of the session and the first week are only a second apart
+        pace = median((b - a).total_seconds() / (t - s) for (a, s), (b, t) in zip(weeks, weeks[1:]) if t > s and b > a)
+        due = min(t + (now - v).total_seconds() / pace for v, t in at[-4:])
         named = re.search(r"virtual day (\d+)", str((messages[-1].get("payload") or {}).get("note")))
-        first = datetime.fromisoformat(messages[0]["virtual_now"])
-        day = first.date() + timedelta(days=int(named[1])) if named else now.date() + timedelta(days=1)
+        day = at[0][0].date() + timedelta(days=int(named[1])) if named else now.date() + timedelta(days=1)
         lasts = (datetime.combine(day, datetime.min.time(), now.tzinfo) - now).total_seconds() / pace
-        if len(messages) == 2:  # measured over a second only
-            lasts *= 0.75
-        return began, lasts if 30 <= lasts <= 3600 else None
-    except (KeyError, TypeError, ValueError, ZeroDivisionError, OverflowError):
+        if len(at) == 2:  # measured over a second only
+            due, lasts = came, lasts * 0.75
+        return time.monotonic() - (time.time() - min(due, came)), lasts if 30 <= lasts <= 3600 else None
+    except (KeyError, TypeError, ValueError, ZeroDivisionError, OverflowError, IndexError):
         return None, None
 
 
