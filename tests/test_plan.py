@@ -58,7 +58,10 @@ def test_new_trade_is_offered_a_step_only_when_a_main_customer_is_lost():
     left = firm(signs=Signs(firm().signs.pays, firm().signs.costs, leaving={"Builder": (20.0, 100.0)}))
     _new_trade(left, 1_600, {}, [], 2)
     assert (left.venture, left.tried, left.works) == (600, False, 0.5)
-    _new_trade(left, 1_600, {"proof": "early"}, [2], 3)
+    account = lambda party: {"rows": ["0|out|Goods|100", "1|out|Goods|100", f"2|out|{party}|50"]}
+    _new_trade(left, 1_600, {"proof": "early"}, [2], 3, account("Cash withdrawals, office"))
+    assert left.venture == 0  # drawn as cash, whatever the analyst makes of it
+    _new_trade(left, 1_600, {}, [2], 3, account("Vans and drivers"))
     assert left.works > 0.5 and left.wait == 3
     _new_trade(left, 1_600, {"proof": "none"}, [2], 5)
     assert left.venture == 0  # its account had the time to show new trade, and did not: no more money for it

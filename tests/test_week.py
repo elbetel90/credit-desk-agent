@@ -111,7 +111,7 @@ def test_without_a_model_budget_every_limit_is_held(quarter):
 
     desk, memory = quarter(Broke(), weeks=(1, 2))
     assert desk.limits == {"B01": 1000, "B02": 2000} and len(written(desk, "credit_set_limit")) == 4
-    assert not written(desk, "credit_file_outlook")
+    assert len(written(desk, "credit_file_outlook")) == 1  # the forecast has its own chances
     assert any(r["tool"] == "credit_read_statement" for r in memory.journal())
 
 

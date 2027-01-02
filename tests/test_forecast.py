@@ -71,3 +71,22 @@ def test_one_payer_is_late_or_gone_for_everyone_it_pays():
 def test_lending_more_does_not_make_a_borrower_look_able_to_repay():
     small, large = still(B01=firm(pays={"Shops": 85.0}, limit=90_000)), still(B01=firm(pays={"Shops": 85.0}, limit=90_000, drawn=8_000))
     assert small.lost == large.lost == {"B01"}
+
+
+def test_one_that_buys_in_lots_is_judged_over_some_weeks_and_not_by_the_last_one():
+    mill = firm(out=500.0, pays={"Shops": 500.0}, limit=1_400, opening=1_400)
+    mill.signs.whole.add("Goods")
+    assert not still(B01=mill).lost
+
+
+def test_a_supplier_sells_to_others_what_its_stopped_customer_took():
+    buyer = firm(stopped=True, stopped_for=1, drawn=500, limit=500)
+    seller = lambda limit: firm(pays={"B01 name": 50.0, "Shops": 50.0}, limit=limit, opening=1_000)
+    cared, left_alone = still(B01=buyer, B02=seller(1_200)), still(B01=buyer, B02=seller(805))
+    assert "B02" not in cared.stops and "B02" not in cared.lost  # with room for the gap it lives, and repays
+    assert cared.value > left_alone.value and "B02" in left_alone.lost
+
+
+def test_a_sound_borrower_short_in_its_season_repays_and_leaves_and_is_not_counted_as_stopped():
+    found = still(B01=firm(season={3: 900, 4: 900, 5: 900}, sales={9: 1_400, 10: 1_400}))
+    assert not found.stops and not found.lost and found.drawn["B01"] == 0 and found.value < 50

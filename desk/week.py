@@ -12,11 +12,11 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, replace
 from typing import Any, Callable
 
-from . import agents, diagnosis, gate
+from . import agents, classes, diagnosis, gate
 from .actor import LIMIT, OUTLOOK, SECURITY, VISIT, Actor
 from .facts import LATE, RECENT, WEAK, depended_on, facts, links, recent_need, year
 from .facts import rows as entries
-from .forecast import LOT_ROOM, Account, account
+from .forecast import LOT_ROOM, REPLACED_AFTER, Account, account
 from .llm import Model
 from .memory import Memory
 from .plan import Plan, Planner
@@ -86,7 +86,7 @@ def run_week(number: int, reader: Reader, actor: Actor, memory: Memory, model: M
     judgements = _judge(week, list(set(week.files | week.statements) - stopped), memory, model, lessons, actor.visits(number), computed)
     known = (set(week.files) | set(week.statements) | set(desk.borrowers if desk else ())) - stopped
     # A visit uses no funds, so it needs only to know the borrower. The riskiest are seen first.
-    seen = _visit(number, known, _to_visit(number, judgements, actor, _undecided(week, desk, judgements)), actor, memory, policy)
+    seen = _visit(number, known, _to_visit(number, judgements, actor, _undecided(week, desk, judgements, signs)), actor, memory, policy)
     if seen:
         judgements |= _judge(week, list(seen), memory, model, lessons, actor.visits(number), computed)
     judgements = _with_proof(week, desk, judgements, actor, computed)
@@ -98,7 +98,8 @@ def run_week(number: int, reader: Reader, actor: Actor, memory: Memory, model: M
         left = policy.harsh_steps_per_4_weeks - _harsh_steps(memory, number)
         _set_limits(week, desk, plan, judgements, actor, memory, model, policy, left, computed, planner, ahead)
     if number in OUTLOOK_WEEKS:
-        _outlook(number, desk, judgements, actor, shapes)
+        gone = {n for n, r in rows(week.desk).items() if not str(r.get("status", "")).startswith("stopped")} & stopped
+        _outlook(number, desk, judgements, actor, shapes, ahead, gone)
     return True
 
 
@@ -123,6 +124,9 @@ def _plan(week: Week, desk: gate.Desk | None, judgements: dict[str, Any], comput
     diagnosis.tell_apart(signs, week.statements, week.number, judgements)
     words, dearer = diagnosis.prices(week.pages.get("market"), week.number)
     ended, tries = _ended(memory), _tries(memory)
+    names = _names(week)
+    for name, found in signs.items():
+        diagnosis.sold_elsewhere(found, week.statements.get(name), week.number, {names[n]: at for n, at in ended.items() if n in names}, set(names.values()), REPLACED_AFTER - 1)
     accounts = {}
     for name, b in desk.borrowers.items():
         file, judged = week.files.get(name), judgements.get(name) or {}
@@ -135,8 +139,13 @@ def _plan(week: Week, desk: gate.Desk | None, judgements: dict[str, Any], comput
         draws = judged.get("has_to_draw")
         if a.committed and not a.signs.year and not a.signs.lots and type(draws) is int and draws > 0:  # proven, and no year before shows when
             a.signs.lots = {week.number: draws / LOT_ROOM}
-        _new_trade(a, asks, judged, tries.get(name, []), week.number)
+        _new_trade(a, asks, judged, tries.get(name, []), week.number, week.statements.get(name), week.history.get(name))
         accounts[name] = a
+    standings = classes.sort(accounts, _names(week), week.number, judgements)
+    memory.note(week.number, "classes", {n: x.kind for n, x in standings.items()}, {n: x.why for n, x in standings.items()})
+    for name, its in standings.items():
+        if name in computed:
+            computed[name]["class"] = its.told()
     planner = Planner(accounts, _names(week), week.number, desk.funds, desk.cap)
     if not planner.live:
         return None, None
@@ -172,7 +181,7 @@ def _tries(memory: Memory) -> dict[str, list[int]]:
     return found
 
 
-def _new_trade(a: Account, asks: int, judged: dict[str, Any], tries: list[int], week: int) -> None:
+def _new_trade(a: Account, asks: int, judged: dict[str, Any], tries: list[int], week: int, statement: Any = None, history: Any = None) -> None:
     """One that loses a main customer and asks for money to build new trade gets a small first step. What its account shows of
     that step decides about the next: one in two such stories was true (closed files 2 and 3)."""
     lost = sum(was for _, was in a.signs.leaving.values())
@@ -181,8 +190,9 @@ def _new_trade(a: Account, asks: int, judged: dict[str, Any], tries: list[int], 
         return
     a.asks, a.venture, a.tried = asks, asks - a.limit, bool(tries)
     if tries:
-        shown = judged.get("proof") in ("early", "proven")
-        if not shown and week >= tries[-1] + 2:  # its account had the time to show new trade, and did not
+        went = diagnosis.spent_on(statement, tries[0], week, history)
+        shown = went if went is not None else False
+        if went is False or not shown and week >= tries[-1] + 2:  # its account had the time to show new trade, and did not
             a.asks = a.venture = 0
             return
         a.works = 0.9 if shown else 0.5
@@ -337,10 +347,12 @@ def _with_need(desk: gate.Desk, week: Week, opening: dict[str, int]) -> gate.Des
         for n, b in desk.borrowers.items()})
 
 
-def _undecided(week: Week, desk: gate.Desk | None, judgements: dict[str, Any]) -> set[str]:
-    """Those who ask for more than they have without proof so far, and are not expected to stop: a visit can decide it."""
+def _undecided(week: Week, desk: gate.Desk | None, judgements: dict[str, Any], signs: dict[str, diagnosis.Signs]) -> set[str]:
+    """Those who ask for more than they have without proof so far, and are not expected to stop, and those whose payer broke off with no
+    other account to show whether it still pays: a visit can decide it."""
+    unseen = {n for n in judgements if n in signs and any(x.kind == diagnosis.UNSEEN for x in signs[n].slowed.values())}
     asks = {n: f.get("asks_for") for n, f in week.files.items() if isinstance(f, dict)}
-    return {n for n, j in judgements.items() if desk and n in desk.borrowers and type(asks.get(n)) is int and asks[n] > desk.borrowers[n].limit
+    return unseen | {n for n, j in judgements.items() if desk and n in desk.borrowers and type(asks.get(n)) is int and asks[n] > desk.borrowers[n].limit
             and j.get("proof") != "proven" and j.get("chance_of_stopping", 100) < gate.Policy.failing_chance}
 
 
@@ -431,6 +443,11 @@ def _set_limits(week: Week, desk: gate.Desk, said: dict[str, Any], judgements: d
         step = planner is not None and name in planner.accounts and planner.accounts[name].venture > 0
         if step and proof == "none":
             proof = "trial"
+        # The forecast carries it to the valuation with this room: a sound business that is short for a time, such as a supplier whose customer stopped.
+        lots = planner is not None and name in planner.accounts and planner.accounts[name].signs.lots and not planner.accounts[name].signs.advance
+        carried = bool(plan and planner and not step and not lots and new <= plan.limits.get(name, 0) and plan.stops.get(name, 100) < WEAK_CHANCE)
+        if carried and proof == "none":
+            proof = "cover"
         if new > old.limit:
             least = gate.Limit(name, new, reason, (), chance=judged.get("chance_of_stopping"), proof=proof,
                                needed=max(judged.get("needed_limit") or 0, new), planned=bool(plan and new <= plan.limits.get(name, 0)))
@@ -438,8 +455,8 @@ def _set_limits(week: Week, desk: gate.Desk, said: dict[str, Any], judgements: d
             if new > most:
                 memory.note(number, f"corrected:{LIMIT}", {"borrower": name}, f"{new} to {most}: all that the proof ({proof}) supports")
                 new = most
-        risky = new * 100 > old.limit * (100 + RISKY_INCREASE_PCT) or new > old.limit and (
-            judged.get("chance_of_stopping", 100) >= WEAK_CHANCE or "warning" in judged)
+        risky = not carried and (new * 100 > old.limit * (100 + RISKY_INCREASE_PCT) or new > old.limit and (
+            judged.get("chance_of_stopping", 100) >= WEAK_CHANCE or "warning" in judged))
         # A first step is small and is there to find out, so nothing can prove it yet.
         return name, new, reason, evidence, proof, risky and proof != "trial" or gate.harsh(new, old)
 
@@ -546,10 +563,14 @@ def _proposals(week: Week, desk: gate.Desk, said: dict[str, Any], judgements: di
     return found
 
 
-def _outlook(number: int, desk: gate.Desk | None, judgements: dict[str, Any], actor: Actor, shapes: Shapes) -> None:
+def _outlook(number: int, desk: gate.Desk | None, judgements: dict[str, Any], actor: Actor, shapes: Shapes, plan: Plan | None = None,
+             gone: set[str] = frozenset()) -> None:
+    """Half the analyst's chance, half the forecast's: each misses what the other sees."""
     chances = {name: j["chance_of_stopping"] for name, j in judgements.items()}
+    if plan:
+        chances = {name: round((chances.get(name, p) + p) / 2) for name, p in plan.stops.items()} | {n: c for n, c in chances.items() if n not in plan.stops}
     if desk:
-        chances |= {name: 100 for name, b in desk.borrowers.items() if b.stopped}  # already known
+        chances |= {name: 1 if name in gone else 100 for name, b in desk.borrowers.items() if b.stopped}  # already known: one that repaid and left did not stop
         chances, refused = gate.check_outlook(desk, chances)
         for name, why in refused:
             actor.refusal(number, OUTLOOK, name, why)

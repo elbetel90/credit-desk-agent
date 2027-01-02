@@ -1,6 +1,6 @@
 # Credit desk: design
 
-Status: eleven practice runs, all scored 0. The last one used the plan below; what it got wrong (purchases) is changed since and has not yet been in a run.
+Status: twelve practice runs, all scored 0. The plan below was corrected after them, from what the accounts of those runs show. It has not yet been in a run.
 
 ## Rule of the design
 
@@ -19,7 +19,7 @@ tick -> controller: store it, skip if already worked
      -> plan (code): one plan for the whole book within the funds, compared with doing nothing
      -> allocator: follows the plan, or names the record that speaks for another limit; security
      -> code: the allocator's limit is taken where it fits, the forecast cannot tell the two apart, and it cuts no deeper than the plan
-     -> challenger: harsh steps, increases over 10%, any increase at a 30% or higher chance of stopping (not a first small step of new trade)
+     -> challenger: harsh steps, and risky increases that the forecast does not carry to the valuation (not a first small step of new trade)
      -> gate (code): funds, single-borrower/group limit, move size
      -> actor (code): a limit for every borrower (held if nothing passed), security, the outlook when due
      -> memory: what was read, judged, decided, filed
@@ -71,21 +71,22 @@ outside the account (visit, file, market) can nearly rule it out.
 `desk/plan.py` looks for the limits that leave the whole book best off within the funds:
 
 - a loss is charged also to those who live on the borrower's payments, and one that cannot repay at the end counts as lost
-- what a sound borrower will still need is never lent out, because a desk over its funds cannot give it back
+- only a need with a date, a season, keeps its room empty. Room kept for one is room another cannot draw, and a desk over its funds can raise nobody
+- a supplier whose customer stopped gets nothing from that trade for three weeks, then sells 70% of it to others, and nearly all after two months (two saved accounts, closed file 4): it is carried over the gap
+- a sound borrower kept over its limit in its season repays and goes to another bank: its worth is lost, not its debt (two of three in the saved runs)
 - the question for each borrower is what it has to buy next, when that comes back, and what happens if it cannot: the lots of a season are
   funded in their weeks when the buyer's advance is in the account, and no longer after the last one; one that buys in whole lots every week keeps room for the next
-- nobody is offered more than it asked for, or than 1.25 times its opening limit when it asked for nothing (provisional)
+- nobody is offered more than it asked for, or than 1.6 times its opening limit when it asked for nothing (provisional)
 - funds that lie idle may pay for such lots also when the gain is small, if no outcome is the worse for it
 - the funds of a raise that the challenger turns down go to the next best use in the same week
 - a payer that came back counts at its usual sum; one that sends nothing at all is gone (0 of 4 in our runs returned, against 6 of 16 that still sent a little)
-- a borrower that loses its customer may get a small first step (`trial`) towards new trade; the next one comes only when the account shows receipts, and none after two weeks without
+- a borrower that loses its customer may get a small first step (`trial`, 5% of what it asks) towards new trade. The account decides the next: money spent on something new opens it, cash drawn ends it
 - if no plan is clearly better than doing nothing (2% of what is drawn), every limit stays
 
-What it is worth. On the eleventh run, which it was not tuned on, the forecast of week 2 named the two borrowers that stopped in week 7 and one of the two that stopped in
-week 12; in week 6 it had all four. `python -m evals.quarter` plays whole quarters on an invented desk, each beside the same quarter left alone.
-On 12 new books with fair judgement it beat doing nothing in 10 (about -13,800 a book against -17,000). Against the version before the change for
-purchases the difference is -113 a book, give or take 990: no gain that can be told from chance. Whether one borrower lives through the wait for a late
-payer often hangs on a few hundred of room, and moves a single book by up to 9,000. That desk was written by us from the same runs: this is no proof of a score.
+What it is worth. `python -m evals.quarter` plays whole quarters on an invented desk. On 16 new books with fair judgement this version leaves about -2,600 a book,
+against -7,900 for doing nothing (better in 15 of 16) and -5,100 for the version before these corrections (+2,500, give or take 1,500: likely, not certain).
+One book moves by up to 15,000 on whether a story of new trade is true. Tried and dropped: limits set by a borrower's class (`desk/classes.py` is now only a label),
+a reserve of funds, and lending out the room of a season. That desk was written by us from the same runs: this is no proof of a score.
 
 ## Memory
 
@@ -110,6 +111,7 @@ Code refuses, and records the refusal:
 - more than two visits in a week
 - a borrower or group using more than the central bank's limit: unused room is taken back
 - proof that rests only on what a borrower says: it must come from the account or the officer
+- a veto by the challenger on room that the forecast shows will carry a sound borrower to the valuation: in the eleventh run it refused four such raises, and the borrower stopped
 - a cut that the plan does not make, whoever asks for it; the plan takes unused room only, never below what is drawn
 - a raise that the plan shows to be clearly worse for the book. Room that was taken may be given back up to the opening limit
 - security that does not leave the whole book clearly better off (by 10% of what the borrower draws, provisional)

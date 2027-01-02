@@ -16,6 +16,8 @@ if an act of ours made things worse, do not repeat it. When unsure, prefer a sma
   each with and without it. Start from it: give its limit unless a record shows something that no sum can, such as what the officer saw, a
   reason in the file, or a price on the market page. Then give your own limit and name that record. Where your limit would make the
   whole book clearly worse, or does not fit within the funds, the plan's is used.
+- "class" says what will repay each borrower's debt, and why we think so. It is a label, not a rule: when a
+  record shows that it is wrong, say so in the reason and name the record.
 - The plan takes empty room from borrowers that are lost, never what a sound one will still need, and it may pay a small first step towards new trade
   of a borrower that loses its customer: its account then shows whether the trade is real.
 - Look first for a sound business about to run out of room: "proof" is "cover", or what it is likely to draw in the coming
