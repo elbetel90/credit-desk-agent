@@ -58,14 +58,14 @@ def test_limits_follow_needs_within_the_funds_and_a_floor_is_kept():
 
 def test_the_next_step_of_new_trade_is_paid_only_when_the_first_one_works():
     new = firm(pays={"Shops": 90.0}, venture=1_000, asks=2_000)
-    spent = lambda works: play({"B01": new}, {"B01": "x"}, 2, {("B01", VENTURE): 1} if works else {}, {"B01": 9_000}, 9_000).peak["B01"]
+    spent = lambda works: play({"B01": new}, {"B01": "x"}, 2, {("B01", VENTURE): 0.3} if works else {}, {"B01": 9_000}, 9_000).peak["B01"]
     assert spent(True) > spent(False) + 300
 
 
 def test_one_payer_is_late_or_gone_for_everyone_it_pays():
     late = lambda: firm(pays={}, slowed={"Bureau": Slowed(LATE, 40, 100, 240, 0.5, 80, -2)})
     cases = outcomes({"B01": late(), "B02": late()}, 2)
-    assert all(c.get(("B01", "Bureau")) == c.get(("B02", "Bureau")) for c in cases) and 0 < sum(bool(c) for c in cases) < len(cases)
+    assert all(c.get(("B01", "Bureau")) == c.get(("B02", "Bureau")) for c in cases) and 0 < sum(("B01", "Bureau") in c for c in cases) < len(cases)
 
 
 def test_lending_more_does_not_make_a_borrower_look_able_to_repay():
@@ -96,6 +96,18 @@ def test_what_was_spent_on_new_trade_is_expected_to_sell():
     from desk.forecast import VENTURE
 
     spent = lambda **over: firm(pays={"Shops": 60.0}, paid={1: 200.0}, works=0.9, **over)
-    sells = still({("B01", VENTURE): 1}, B01=spent())
+    sells = still({("B01", VENTURE): 0.3}, B01=spent())
     assert "B01" in still(B01=spent()).stops and not sells.stops and not sells.lost
-    assert "B01" in still({("B01", VENTURE): 1}, B01=spent(counted=True)).stops  # its receipts are then in the account, and not counted twice
+    assert "B01" in still({("B01", VENTURE): 0.3}, B01=spent(counted=True)).stops  # its receipts are then in the account, and not counted twice
+
+
+def test_new_trade_comes_true_as_often_as_its_chance_says():
+    for works in (0.5, 0.9):
+        cases = outcomes({"B01": firm(venture=1_000, asks=2_000, works=works)}, 1)
+        assert sum(("B01", VENTURE) in c for c in cases) == round(works * len(cases))
+
+
+def test_no_more_is_lent_once_the_account_shows_no_new_trade():
+    new = firm(pays={"Shops": 60.0}, venture=2_000, asks=4_000, limit=2_200, drawn=2_000)
+    end = play({"B01": new}, {"B01": "x"}, 1, {}, {"B01": 9_000}, 99_000)
+    assert end.stops and end.peak["B01"] < 9_000 * 0.5

@@ -87,7 +87,7 @@ def run_week(number: int, reader: Reader, actor: Actor, memory: Memory, model: M
     judgements = _judge(week, list(set(week.files | week.statements) - stopped), memory, model, lessons, actor.visits(number), computed)
     known = (set(week.files) | set(week.statements) | set(desk.borrowers if desk else ())) - stopped
     # A visit uses no funds, so it needs only to know the borrower. The riskiest are seen first.
-    seen = _visit(number, known, _to_visit(number, judgements, actor, _undecided(week, desk, judgements, signs)), actor, memory, policy)
+    seen = _visit(number, known, _to_visit(number, judgements, actor, _undecided(week, desk, judgements, signs), {n for n, s in signs.items() if s.slowed}), actor, memory, policy)
     if seen:
         judgements |= _judge(week, list(seen), memory, model, lessons, actor.visits(number), computed)
     judgements = _with_proof(week, desk, judgements, actor, computed)
@@ -363,11 +363,11 @@ def _undecided(week: Week, desk: gate.Desk | None, judgements: dict[str, Any], s
             and j.get("proof") != "proven" and j.get("chance_of_stopping", 100) < gate.Policy.failing_chance}
 
 
-def _to_visit(number: int, judgements: dict[str, Any], actor: Actor, undecided: set[str] = frozenset()) -> list[str]:
-    """Never seen first, then those not seen for a month. Within each, requests that a visit can decide come first, then
+def _to_visit(number: int, judgements: dict[str, Any], actor: Actor, undecided: set[str] = frozenset(), waiting: set[str] = frozenset()) -> list[str]:
+    """Never seen first, then those not seen for a month. Within each, those whose payer broke off come first, as its papers show whether it will pay, then requests that a visit can decide, then
     the chance of stopping. A borrower whose last two visits showed the same thing is not seen again."""
     seen = actor.reports(number - 1)
-    ranked = sorted(judgements, key=lambda n: (n not in undecided, -judgements[n].get("chance_of_stopping", 0), n))
+    ranked = sorted(judgements, key=lambda n: (n not in waiting, n not in undecided, -judgements[n].get("chance_of_stopping", 0), n))
     never = [n for n in ranked if n not in seen]
     again = [n for n in ranked if n in seen and number - seen[n][-1][0] >= 4
              and not (len(seen[n]) > 1 and seen[n][-1][1] == seen[n][-2][1])]

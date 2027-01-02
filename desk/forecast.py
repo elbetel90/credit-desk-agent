@@ -35,7 +35,7 @@ CANNOT_REPAY = 0.012  # one whose debt still grows by more than this part of its
 LOOKS_BACK = 8  # weeks before the valuation over which that is seen: one that buys in lots owes more in one week and less in the next
 # New trade to take the place of a customer that leaves, paid for in steps (closed files 2 and 3): the first step as a part of
 # what it asks for, the next ones as a part of what is left, and what each birr spent adds to a week's surplus once it sells.
-TRIAL, STEP, BRINGS, SELLS_AFTER = 0.05, 0.34, 0.3, 3
+TRIAL, STEP, BRINGS, SELLS_AFTER = 0.05, 0.34, (0.45, 0.55), 3  # brings: the half of closed file 2; it also gives back the path of the quarter in the brief
 VENTURE = "its own new trade"
 CLEAR_PCT = 10  # a gain or a loss under this share of what is drawn is within the error of the forecast
 
@@ -92,13 +92,15 @@ def outcomes(accounts: dict[str, Account], week: int, seed: int = 0, count: int 
         for payer in a.signs.slowed if not a.stopped else ():
             who[payer].append(name)
     new = [n for n, a in sorted(accounts.items()) if (a.venture or a.paid) and not a.stopped]
-    found = []
-    for _ in range(count if who or new else 1):
-        one = {(n, VENTURE): 1 for n in new if draw.random() < accounts[n].works}
+    found, count = [], count if who or new else 1
+    # Evenly spread and shuffled, so that a chance of one half comes true in half of the outcomes and not in a third of them.
+    spread = {who_or_new: draw.sample(range(count), count) for who_or_new in [*new, *sorted(who)]}
+    for i in range(count):
+        one = {(n, VENTURE): draw.uniform(*BRINGS) for n in new if (spread[n][i] + 0.5) / count < accounts[n].works}
         for payer, names in sorted(who.items()):
             broke = min(accounts[n].signs.slowed[payer].since for n in names)
             soonest = max(broke + SOONEST, week)
-            luck, at = draw.random(), draw.randint(soonest, max(broke + LATEST, soonest + 3))
+            luck, at = (spread[payer][i] + 0.5) / count, draw.randint(soonest, max(broke + LATEST, soonest + 3))
             one |= {(name, payer): at for name in names if luck < accounts[name].signs.slowed[payer].back}
         found.append(one)
     return found
@@ -194,8 +196,9 @@ def play(accounts: dict[str, Account], names: dict[str, str], week: int, returne
             if n in secure and now < week + SHUNNED_WEEKS:
                 net[n] += sum(f.at(t + 1) for p, f in s.pays.items() if p not in names.values()) * (1 - SHUNNED)
             if (n, VENTURE) in returned:
-                before = 0 if a.counted else max(sum(x for w, x in a.paid.items() if now - w >= SELLS_AFTER) * BRINGS, a.sells)
-                net[n] -= before + sum(x for w, x in spent[n] if now - w >= SELLS_AFTER) * BRINGS
+                brings = returned[n, VENTURE]
+                before = 0 if a.counted else max(sum(x for w, x in a.paid.items() if now - w >= SELLS_AFTER) * brings, a.sells)
+                net[n] -= before + sum(x for w, x in spent[n] if now - w >= SELLS_AFTER) * brings
             lot[n] = s.lots.get(now, 0) * LOT_ROOM if a.committed else 0
             # After the first step its account shows whether it is real; only then come the others.
             tried = a.tried or spent[n]
@@ -211,7 +214,10 @@ def play(accounts: dict[str, Account], names: dict[str, str], week: int, returne
                 want[n] = (least + max(net[n], 0) + lot[n] + step[n]) * 1.03
                 if step[n]:  # it spends on new trade what was lent for that, above the limit it had
                     want[n] = max(want[n], max(accounts[n].limit, 0 if accounts[n].tried else accounts[n].opening) + sum(x for _, x in spent[n]) + step[n])
-                want[n] = max(min(want[n], caps[n]), drawn[n])
+                # A small step is paid to find out. Where its account then shows no new trade, no more is lent: what was false costs the step, not the whole request.
+                a = accounts[n]
+                known_false = (n, VENTURE) not in returned and (a.tried and now > week or spent[n] and now > spent[n][0][0])
+                want[n] = max(min(want[n], drawn[n] if known_false else caps[n]), drawn[n])
             used = sum(drawn[n] for n, at in stops.items() if now - at < HELD)
             # Room that is not wanted is open until another wants it.
             level = {n: max(min(limit[n], max(want[n], floors.get(n, 0))), drawn[n]) for n in net}

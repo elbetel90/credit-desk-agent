@@ -136,7 +136,7 @@ class Quarter:
                           "Never late. Steady profit. No request.", "Half the tills are closed." if weak else "Yard busy.", drift=own * 0.014 if weak else 0, broken=weak, elsewhere="roads"))
         left, real = size(900, 1100), d.random() < 0.5
         firms.append(Firm("fitter", int(left * 7.2), left * 7.2 * d.uniform(0.83, 0.87), size(3000, 3900), {"Small jobs": left * 0.4}, left * 1.08, "Its main customer has slowed. Asks for more to sell to small builders.",
-                          "The owner shows a list of small builders.", int(left * 7.2 * 1.48), broken=not real, leaves="Tower builders", left=left, new_trade=left * 3.6, real=real, brings=d.uniform(0.2, 0.4)))
+                          "The owner shows a list of small builders.", int(left * 7.2 * 1.48), broken=not real, leaves="Tower builders", left=left, new_trade=left * 3.6, real=real, brings=d.uniform(0.45, 0.55)))
         left = size(300, 420)
         firms.append(Firm("metal", left * 15, left * 15 * d.uniform(0.78, 0.82), size(1900, 2400), {"Small jobs": left * 3}, left * 3.75, "Profit flat. No request.", "Busy. One large job has stopped.", leaves="Tower builders", left=left, eases=EASES))
         stock = size(1200, 1450)
@@ -192,6 +192,8 @@ class Quarter:
                 now = f.left * max(1 - (week + 59) / 62, 0)
                 money += self._row(f, week, "in", f.leaves, now)
                 gone = min(max(week, 0), 12) * 0.03 * f.costs * f.eases  # it buys less, and only after a while
+            if f.payer and f.part < 1:  # as one saved account does whose payer cut what it pays everyone
+                gone = min(max(week, 0), 12) * 0.03 * f.costs * 0.25
             if f.circle:
                 money += self._row(f, week, "in", "Partner trading", f.circle)
             if f.real and not past:
