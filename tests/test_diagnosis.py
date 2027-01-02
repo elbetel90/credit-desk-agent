@@ -117,3 +117,14 @@ def test_what_a_first_step_was_spent_on_is_read_from_the_account():
     assert spent_on(account(), 1, 3) is None
     assert spent_on(account("2|out|Delivery vans and drivers|90"), 1, 3) is True
     assert spent_on(account("2|out|Cash withdrawals, head office|90"), 1, 3) is False
+
+
+def test_papers_the_payer_signed_count_for_more_than_silence_elsewhere_and_unsigned_ones_for_less():
+    from desk.diagnosis import OVERDUE, Signs, Slowed, UNSEEN, tell_apart
+
+    def back(papers, week=2):
+        signs = {"B01": Signs(slowed={"Bureau": Slowed(UNSEEN, 20, 100, 240, 0.45, 40, -3)})}
+        tell_apart(signs, {"B01": {"rows": ["1|in|Bureau|20"]}}, week, {"B01": {"papers": papers}})
+        return signs["B01"].slowed["Bureau"].back
+
+    assert back("confirmed") > 0.9 > back(None) > back("unconfirmed") and back("confirmed", -3 + OVERDUE + 1) == back(None)

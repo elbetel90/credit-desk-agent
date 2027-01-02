@@ -1,6 +1,6 @@
 # Credit desk: design
 
-Status: twelve practice runs, all scored 0. The plan below was corrected after them, from what the accounts of those runs show. It has not yet been in a run.
+Status: thirteen practice runs, all scored 0. In the last one the allocator's broken answers pushed week 2's limits into week 3, and the one raise that mattered was refused. Both are changed since; the change has not yet been in a run.
 
 ## Rule of the design
 
@@ -71,6 +71,10 @@ outside the account (visit, file, market) can nearly rule it out.
 `desk/plan.py` looks for the limits that leave the whole book best off within the funds:
 
 - a loss is charged also to those who live on the borrower's payments, and one that cannot repay at the end counts as lost
+- papers the officer saw decide about a late payer: approved by the payer, it paid in all seven saved accounts carried to that week, 11 weeks after it broke off; not signed, it never paid (four accounts, closed file 9). One that pays others less too pays only about 30% of what it owes (two accounts)
+- what was spent on new trade is expected to sell three weeks later (closed file 2), until its receipts show
+- each agent has to answer in time (50, 75 and 95 seconds into a two-minute week); without the allocator the plan is carried out as it is
+- a raise that is more than the desk says is free is made smaller, not lost
 - only a need with a date, a season, keeps its room empty. Room kept for one is room another cannot draw, and a desk over its funds can raise nobody
 - a supplier whose customer stopped gets nothing from that trade for three weeks, then sells 70% of it to others, and nearly all after two months (two saved accounts, closed file 4): it is carried over the gap
 - a sound borrower kept over its limit in its season repays and goes to another bank: its worth is lost, not its debt (two of three in the saved runs)
@@ -83,8 +87,8 @@ outside the account (visit, file, market) can nearly rule it out.
 - a borrower that loses its customer may get a small first step (`trial`, 5% of what it asks) towards new trade. The account decides the next: money spent on something new opens it, cash drawn ends it
 - if no plan is clearly better than doing nothing (2% of what is drawn), every limit stays
 
-What it is worth. `python -m evals.quarter` plays whole quarters on an invented desk. On 16 new books with fair judgement this version leaves about -2,600 a book,
-against -7,900 for doing nothing (better in 15 of 16) and -5,100 for the version before these corrections (+2,500, give or take 1,500: likely, not certain).
+What it is worth. `python -m evals.quarter` plays whole quarters on an invented desk. On 20 new books with fair judgement this version leaves about -600 a book,
+the version before it -3,400 (+2,800, give or take 1,400). The late payer's week in that desk was first set to what nine saved accounts show; with a looser guess the two could not be told apart.
 One book moves by up to 15,000 on whether a story of new trade is true. Tried and dropped: limits set by a borrower's class (`desk/classes.py` is now only a label),
 a reserve of funds, and lending out the room of a season. That desk was written by us from the same runs: this is no proof of a score.
 

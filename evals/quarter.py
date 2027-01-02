@@ -84,6 +84,7 @@ class Firm:
     over: int = 0
     stopped: int = 0
     skipped: int = 0
+    part: float = 1.0  # of what its payer owes, when it pays again
     gone: bool = False  # it repaid and went to another bank
     bought: list[int] = field(default_factory=list)
     last_net: float = 0
@@ -119,13 +120,13 @@ class Quarter:
         d = self.draw
         size = lambda low, high: int(round(d.uniform(low, high), -1))
         firms, alive = [], {}
-        for n, chance in (("roads", 0.85), ("pipes", 0.2)):  # two that wait for a payer; not told apart by their kind
+        for n, chance in (("roads", 1.0), ("pipes", 0.5)):  # two that wait for a payer; not told apart by their kind
             usual, again = size(600, 900), d.random() < chance
             limit = int(usual * 7.8)
             alive[n] = again
             firms.append(Firm(n, limit, limit * d.uniform(0.67, 0.73), size(2400, 3200), {"Shop sales": usual * 0.55}, usual * 1.38,
                               f"Profit flat. Asks for more until its main payer, {n} authority, pays.", "Work on site. The certificates are approved." if again else "Work on site. The last certificate is not signed.",
-                              round(limit * 1.55), f"{n.title()} authority", usual, d.randint(7, 10) if again else 0, broken=not again))
+                              round(limit * 1.55), f"{n.title()} authority", usual, 8 if again else 0, broken=not again, part=1.0 if n == "roads" else 0.3))
         customers = {"roads": size(400, 650), "pipes": size(400, 650), "fitter": size(450, 600), "metal": size(350, 450)}
         total = sum(customers.values()) + size(900, 1200)
         limit = int(total * 2.5)
@@ -174,11 +175,14 @@ class Quarter:
                 money += self._row(f, week, "in", "Counter sales", resold)
             if f.payer:
                 late = week >= -3 and not (f.pays_again and week >= f.pays_again)
-                little = 0.2 if f.pays_again else 0.1 if week < 1 else 0
-                due = f.usual * (little if late else 1) + (f.usual * 0.8 * (f.pays_again + 3) * 0.48 if f.pays_again and 0 <= week - f.pays_again < 2 else 0)
+                little = (0.2 if f.part == 1 or week < 1 else 0.08) if f.pays_again else 0.1 if week < 1 else 0
+                due = f.usual * (little if late else 1 if f.part == 1 else 0.73) + (f.part * f.usual * 0.8 * (f.pays_again + 3) * 0.48 if f.pays_again and 0 <= week - f.pays_again < 2 else 0)
                 money += self._row(f, week, "in", f.payer, due)
-            if f.elsewhere and week % 2 == 0 and (week < -3 or self.alive[f.elsewhere]):
-                money += self._row(f, week, "in", f"{f.elsewhere.title()} authority", 75)
+            if f.elsewhere and week % 2 == 0:
+                for n in self.alive:  # the one that pays all it owes goes on paying others; the other one pays them less too
+                    part = 1 if week < -3 or n == f.elsewhere else 0.3 if self.alive[n] else 0
+                    if part:
+                        money += self._row(f, week, "in", f"{n.title()} authority", 75 * part)
             if f.mill and week - 1 not in f.missed:
                 money += self._row(f, week, "in", "Wholesale buyers", f.mill * self.draw.uniform(1.10, 1.14))
             if f.mill and past:
@@ -331,6 +335,8 @@ class StandIn:
         cause = "none" if not short else "lasting" if broken else "timing"
         said = {"chance_of_stopping": 85 if short and broken else 45 if short else 8, "verdict": "as the account shows", "evidence": ["statement: the last weeks"], "cause": cause,
                 "what_broke": "statement: receipts fell" if cause == "lasting" else "", "has_to_draw": round(pace * 6), "proof": "cover" if cause == "timing" else "none", "proof_record": "computed: its payers"}
+        if f.payer and visited:
+            said["papers"] = "confirmed" if f.pays_again else "unconfirmed"  # plain to read, so read rightly
         if f.spent and f.real != self.wrong[f.id]:
             said |= {"proof": "early", "proof_record": "statement: vans and drivers, and small builders who pay"}
         if f.lots and self.desk.week < f.lot_week + f.lots:
