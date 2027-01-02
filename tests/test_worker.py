@@ -73,3 +73,16 @@ def test_a_tick_that_arrives_before_its_session_waits_for_it(tmp_path):
     with store.transaction() as db:
         start_session(db, {"run_id": "r1", "world": {"mcp_url": "https://example.test/mcp"}})
     assert store.next_tick()
+
+
+def test_the_length_of_a_week_is_read_from_the_runs_own_time():
+    from desk.worker import clock
+
+    start = {"virtual_now": "2026-12-28T06:01:00Z", "received_at": 1000.0}
+    tick = lambda when, came, note="It closes at the end of the virtual day.": {"virtual_now": when, "received_at": came, "payload": {"note": note}}
+    one = tick("2026-12-28T06:10:00Z", 1000.75, "It closes at the end of virtual day 3.")
+    two = tick("2026-12-31T06:30:00Z", 1364.0)
+    assert 240 < clock([start, one])[1] < 250  # 65.8 hours, 12 minutes a second, and a quarter kept back as it was measured over a second
+    assert 86 < clock([start, one, two, tick("2027-01-01T06:30:00Z", 1484.0)])[1] < 89
+    assert 174 < clock([start, one, two, tick("2027-01-01T06:30:00Z", 1604.0)])[1] < 176  # a run half as fast
+    assert clock([start]) == clock([{}, {}]) == (None, None)

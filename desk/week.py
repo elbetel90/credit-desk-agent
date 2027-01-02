@@ -61,9 +61,9 @@ class Shapes:
 
 
 def run_week(number: int, reader: Reader, actor: Actor, memory: Memory, model: Model, shapes: Shapes,
-             policy: gate.Policy = gate.Policy(), lessons: str = "") -> bool:
-    """False when the desk could not be read, so that the week is tried again."""
-    agents.week_begins()
+             policy: gate.Policy = gate.Policy(), lessons: str = "", clock: tuple[float | None, float | None] = (None, None)) -> bool:
+    """False when the desk could not be read, so that the week is tried again. `clock`: when the week began and how many seconds it lasts."""
+    agents.week_begins(*clock)
     reader.open()
     if number > LAST_WEEK:  # only to record who stopped trading; there is nothing left to decide
         reader.call(number, "credit_read_desk")

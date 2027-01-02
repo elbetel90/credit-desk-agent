@@ -20,7 +20,7 @@ Register an endpoint on the operator contract with the relay transport. Save its
 ```
 
 Without a model the worker sets every limit again as it stands. The worker calls a model only with `OPENROUTER_API_KEY` set and `live_limit_usd` in `models.yaml` above 0.
-`models.yaml` names the models: Claude Haiku 5.5 for the analysts, GLM 5.4 for the allocator and challenger.
+`models.yaml` names the models: Claude Haiku 5.5 for the analysts, Claude Opus 5.6 for the allocator and challenger when the week leaves enough time, and GLM 5.4 when it does not.
 `python -m evals.run 1 2` plays one week of the real agents on invented books (the numbers are seeds), inside `eval_limit_usd`.
 `python -m evals.quarter` plays whole quarters beside the same quarters left alone. It is free: a stand-in answers for the agents.
 Each book has five pairs of businesses that differ in one record; a pair passes only when both sides are right.

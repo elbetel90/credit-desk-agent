@@ -18,20 +18,28 @@ PROMPTS = Path(__file__).parent / "prompts"
 TIERS = {"analyst": "analyst", "allocator": "judge", "challenger": "judge"}  # which model in models.yaml answers
 
 
-# Seconds after the start of a week by which each has to have answered. A week lasts two minutes, and a limit set after it counts for the next.
-ANSWER_BY = {"analyst": 50, "allocator": 75, "challenger": 95}
-_week_began: list[float] = []
+# The stronger model answers first when this many seconds are left, and the other one when there is less time or money, or no good answer.
+DEEP, NEEDS, KEPT_BACK = "deep", {"allocator": 75, "challenger": 15}, {"allocator": 25, "challenger": 5}
+# The part of a week by which each has to have answered. A limit set after the week has closed counts for the next.
+ANSWER_BY = {"analyst": 0.55, "allocator": 0.85, "challenger": 0.95}
+SHORTEST = 87.5  # seconds from the tick to midnight in a practice run: used when the messages do not show the length of a week
+_week: list[float] = []  # when it began, and how long it is
 
 
-def week_begins() -> None:
-    _week_began[:] = [time.monotonic()]
+def week_begins(began: float | None = None, lasts: float | None = None) -> None:
+    _week[:] = [time.monotonic() if began is None else began, lasts or SHORTEST]
 
 
-def _in_time(agent: str, call: Callable[[], Any]) -> Any:
+def _left(agent: str) -> float | None:
+    return _week[0] + ANSWER_BY[agent] * _week[1] - time.monotonic() if _week else None
+
+
+def _in_time(agent: str, call: Callable[[], Any], kept_back: float = 0) -> Any:
     """The answer, or a ModelError when it is not there in time. The call itself may still end later, and its cost is counted then."""
-    if not _week_began:
+    left = _left(agent)
+    if left is None:
         return call()
-    left = ANSWER_BY[agent] - (time.monotonic() - _week_began[0])
+    left -= kept_back
     if left < 2:
         raise ModelError("no time left this week")
     pool = ThreadPoolExecutor(max_workers=1)
@@ -75,10 +83,12 @@ def prompt(parts: dict[str, tuple[Any, int]]) -> str:
 def ask(model: Model, agent: str, text: str, valid: Callable[[dict[str, Any]], bool]) -> dict[str, Any] | None:
     """One answer, tried twice. None means that there is no judgement, and nothing may be read into it."""
     system = (PROMPTS / f"{agent}.md").read_text()
-    for _ in range(2):
-        began = time.monotonic()
+    for turn in range(2):
+        began, left = time.monotonic(), _left(agent)
+        deep = turn == 0 and agent in NEEDS and left is not None and left >= NEEDS[agent]
+        tier = DEEP if deep else TIERS[agent]
         try:
-            reply = _in_time(agent, lambda: model.complete(tier=TIERS[agent], system=system, prompt=text))
+            reply = _in_time(agent, lambda: model.complete(tier=tier, system=system, prompt=text), KEPT_BACK[agent] if deep else 0)
             answer = reply.text
             wire.log("model", agent=agent, model=reply.model, seconds=round(time.monotonic() - began, 1), system=system,
                      prompt=text, answer=answer)
@@ -89,7 +99,8 @@ def ask(model: Model, agent: str, text: str, valid: Callable[[dict[str, Any]], b
         except SpendLimit as e:
             wire.log("model_failed", agent=agent, why=str(e))
             logger.error("%s: %s", agent, e)
-            return None
+            if not deep:  # the other model costs less
+                return None
         except (ModelError, ValueError) as e:
             wire.log("model_failed", agent=agent, why=f"{type(e).__name__}: {e}")
             logger.warning("%s: %s", agent, type(e).__name__)

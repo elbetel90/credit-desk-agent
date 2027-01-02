@@ -10,12 +10,14 @@
 from __future__ import annotations
 
 import json
+import time
 import sqlite3
 from typing import Any, Callable
 
 from .. import __version__
 
 Args = dict[str, Any]
+RECEIVED = "received_at"  # our own clock, in seconds: with the run's own time it shows how long a week is
 
 
 def _session(db: sqlite3.Connection, args: Args) -> sqlite3.Row | None:
@@ -32,7 +34,7 @@ def describe(db: sqlite3.Connection, args: Args) -> Args:
 def start_session(db: sqlite3.Connection, args: Args) -> Args:
     # The same run again may bring a new token, so its body is taken over. A stopped run stays stopped.
     db.execute("INSERT INTO sessions (id, body, seq) VALUES (?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM sessions)) "
-               "ON CONFLICT (id) DO UPDATE SET body = excluded.body", (args["run_id"], json.dumps(args)))
+               "ON CONFLICT (id) DO UPDATE SET body = excluded.body", (args["run_id"], json.dumps(args | {RECEIVED: time.time()})))
     return {"accepted": True}
 
 
@@ -46,7 +48,7 @@ def deliver(db: sqlite3.Connection, args: Args) -> Args:
         return json.loads(seen["output"])
     output = {"event_id": event_id, "status": "accepted"}
     db.execute("INSERT INTO events (session, id, body, output) VALUES (?, ?, ?, ?)",
-               (session_id, event_id, json.dumps(args), json.dumps(output)))
+               (session_id, event_id, json.dumps(args | {RECEIVED: time.time()}), json.dumps(output)))
     return output
 
 

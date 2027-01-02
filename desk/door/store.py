@@ -64,6 +64,13 @@ class Store:
         with self.transaction() as db:
             return db.execute("SELECT COUNT(*) FROM events WHERE session = ? AND seq <= ?", (run_id, seq)).fetchone()[0]
 
+    def messages(self, run_id: str, seq: int) -> list[dict[str, Any]]:
+        """What the run sent up to this event, the start of the session first."""
+        with self.transaction() as db:
+            found = db.execute("SELECT body FROM sessions WHERE id = ?", (run_id,)).fetchall()
+            found += db.execute("SELECT body FROM events WHERE session = ? AND seq <= ? ORDER BY seq", (run_id, seq)).fetchall()
+        return [json.loads(row["body"]) for row in found]
+
     def session(self, run_id: str) -> tuple[dict[str, Any], bool] | None:
         """What start_session said, and whether the run has been stopped."""
         with self.transaction() as db:

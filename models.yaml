@@ -2,6 +2,7 @@
 # the reservation made before a call. What a call really cost comes back with its answer.
 tiers:
   analyst: {model: anthropic/claude-haiku-5.5, usd_in: 0.10, usd_out: 0.50, effort: low, max_tokens: 6000, seconds: 60}
-  judge: {model: z-ai/glm-5.4, usd_in: 1.40, usd_out: 4.40, effort: low, max_tokens: 6000, seconds: 90}  # allocator and challenger
+  judge: {model: z-ai/glm-5.4, usd_in: 1.40, usd_out: 4.40, effort: low, max_tokens: 6000, seconds: 90}  # allocator and challenger, when it does not
+  deep: {model: anthropic/claude-opus-5.6, usd_in: 4.00, usd_out: 20.00, effort: low, max_tokens: 6000, seconds: 90}  # both, when the week leaves enough time
 eval_limit_usd: 3.25   # all test calls with a real model
 live_limit_usd: 8   # all Sim Hours runs together
