@@ -21,7 +21,7 @@ from .store import Store, answer_for, save_answer
 from .tools import TOOLS
 
 logger = logging.getLogger("desk.relay")
-WAIT_S = 20
+WAIT_S, GRACE_S, LONGEST_PAUSE_S = 10, 6, 3  # a broken line is noticed and tried again within seconds: a week is short
 MAX_OUTPUT_BYTES = 64 * 1024
 
 
@@ -59,21 +59,21 @@ class FrontDoor:
         return ({} if kind == "webhook" else output), None
 
     def handle(self, item: dict[str, Any]) -> None:
-        """Answered at once: a tick is only stored here, and the worker does the week's work after the reply."""
+        """Stored first, so that a line that fails does not hold up the week; then acknowledged and answered. The worker does the week's work."""
         message_id = item.get("message_id")
         if not message_id:
             logger.error("item without a message_id")
             return
         wire.log("relay_item", item=item)
         try:
-            self.replies.call("endpoint_inbox_ack", {"message_id": message_id})
-        except RelayError as e:
-            logger.warning("ack of %s failed (%s); handling it anyway", message_id, e)
-        try:
             output, error = self.answer(item)
         except Exception as e:
             logger.error("item %s failed: %s", message_id, type(e).__name__)
             output, error = None, "failed"
+        try:
+            self.replies.call("endpoint_inbox_ack", {"message_id": message_id})
+        except RelayError as e:
+            logger.warning("ack of %s failed (%s); it is stored all the same", message_id, e)
         reply = {"message_id": message_id, **({"error": {"code": error}} if error else {"output": output})}
         outcome = "not_sent"
         for attempt in range(3):  # the first reply wins, so sending it again is safe
@@ -92,13 +92,13 @@ class FrontDoor:
         with ThreadPoolExecutor(max_workers=4) as pool:
             while not self.stopping.is_set():
                 try:
-                    item = self.client.call("endpoint_inbox_next", {"wait_s": WAIT_S}, WAIT_S + 15).get("item")
+                    item = self.client.call("endpoint_inbox_next", {"wait_s": WAIT_S}, WAIT_S + GRACE_S).get("item")
                 except Refused:
                     raise
                 except RelayError as e:
                     logger.warning("poll failed: %s", e)
                     self.stopping.wait(pause)
-                    pause = min(pause * 2, 30)
+                    pause = min(pause * 2, LONGEST_PAUSE_S)
                     continue
                 pause = self.retry_s
                 if item:

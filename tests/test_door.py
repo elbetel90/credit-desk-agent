@@ -65,3 +65,22 @@ def test_an_unknown_tool_is_refused(door):
 
 def test_the_token_file_is_private(door):
     assert door.store.path.stat().st_mode & 0o077 == 0
+
+
+def test_a_tick_is_stored_before_a_broken_line_is_waited_for(tmp_path):
+    from desk.door.relay import FrontDoor
+    from desk.door.store import Store
+    from desk.door.tools import start_session
+    from desk.mcp import McpError
+
+    store, stored = Store(tmp_path / "d.sqlite"), []
+    with store.transaction() as db:
+        start_session(db, {"run_id": "r1", "world": {}})
+
+    class Broken:
+        def call(self, *_):
+            stored.append(bool(store.next_tick()))
+            raise McpError("line is down")
+
+    FrontDoor(Broken(), store, retry_s=0).handle({"message_id": "m1", "run_id": "r1", "kind": "call", "tool": "deliver", "args": {"event_id": "e1", "kind": "tick"}})
+    assert stored and all(stored)

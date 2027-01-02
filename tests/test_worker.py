@@ -84,5 +84,10 @@ def test_the_length_of_a_week_is_read_from_the_runs_own_time():
     two = tick("2026-12-31T06:30:00Z", 1364.0)
     assert 240 < clock([start, one])[1] < 250  # 65.8 hours, 12 minutes a second, and a quarter kept back as it was measured over a second
     assert 86 < clock([start, one, two, tick("2027-01-01T06:30:00Z", 1484.0)])[1] < 89
-    assert 174 < clock([start, one, two, tick("2027-01-01T06:30:00Z", 1604.0)])[1] < 176  # a run half as fast
+    half = lambda m: m | {"received_at": 1000 + 2 * (m["received_at"] - 1000)}
+    assert 174 < clock([half(m) for m in (start, one, two, tick("2027-01-01T06:30:00Z", 1484.0))])[1] < 176  # a run half as fast
     assert clock([start]) == clock([{}, {}]) == (None, None)
+    # One that came 20 seconds late changes neither the length of the week nor when it closes.
+    three, late = tick("2027-01-01T06:30:00Z", 1484.0), tick("2027-01-02T06:30:00Z", 1624.0)
+    (began, lasts), (on_time, _) = clock([start, one, two, three, late]), clock([start, one, two, three, late | {"received_at": 1604.0}])
+    assert 86 < lasts < 89 and abs(began - on_time) < 3
