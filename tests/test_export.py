@@ -27,5 +27,5 @@ def test_an_export_holds_visits_and_filed_outlooks(tmp_path):
     export(memory, tmp_path / "out", "abc123")
     text = (tmp_path / "out" / "summary.md").read_text()
     assert "credit_send_officer B01: **done**" in text
-    assert 'credit_file_outlook {"chances": {"B01": 10, "B02": 10}}: **done**' in text
+    assert 'credit_file_outlook {"chances": {"B01": 5, "B02": 5}}: **done**' in text
     assert "said" not in "".join(p.read_text() for p in (tmp_path / "out").iterdir())

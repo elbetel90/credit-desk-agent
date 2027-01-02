@@ -18,7 +18,7 @@ from .facts import FADING, YEAR, rows
 SPAN = 12  # weeks over which a trend is measured
 LOOK = 6  # weeks in which one who pays every second or third week is still seen
 CLEAR_TREND, FITS = 0.08, 0.5  # a trend counts when it moved this share of the level, and explains this much of the movement
-BUYS_LESS = 0.03  # each week, by a business whose customer leaves: seen in the saved runs, and it shows only later
+BUYS_LESS = 0.04  # each week, by a business whose customer leaves: it goes on buying less after the customer has gone
 ROUND_TRIP = 0.8  # money in and out with one party, the smaller sum being at least this share of the larger
 AHEAD = 8  # weeks before the season in which a buyer's advance counts for it
 LATE, WEAK, GONE, UNSEEN = "late", "weak", "gone", "unseen"
@@ -113,7 +113,9 @@ def trend(paid: dict[int, int], first: int, week: int) -> Flow:
 
 def _broke_off(paid: dict[int, int], first: int, week: int) -> int | None:
     """The week in which a payer that had paid its usual sum suddenly paid much less, and has not caught up since."""
-    usual = _middle([paid.get(w, 0) for w in range(first, week - 2)])
+    first = max(first, week - 2 * SPAN)
+    sums = sorted(paid.get(w, 0) for w in range(first, week - 2))
+    usual = _middle(sums[len(sums) // 2:])  # of the better half: the longer a payer is silent, the more its silence would look usual
     if not usual or sum(paid.get(w, 0) for w in range(week - 3, week)) / 3 >= FADING * usual:
         return None
     at = week
@@ -200,19 +202,62 @@ def read(statement: Any, history: Any, week: int, names: set[str] = frozenset(),
             came = sum(n for w, n in paid.items() if w >= week - SPAN)
             if back and min(back, came) >= ROUND_TRIP * max(back, came) and party not in names:
                 signs.round_trip[party] = came / total
+                signs.pays[party] = Flow(came / SPAN)  # the sums that go round may grow, and no trade does
             elif flow.slope < 0 and flow.level < FADING * once:
                 signs.leaving[party] = (flow.level, once)
             elif flow.slope < 0 and flow.slope * YEAR < -0.2 * once and party not in names:
                 signs.shrinking[party] = (flow.level, once)
+    for party in signs.round_trip:
+        if party in signs.costs:
+            signs.costs[party] = Flow(max(signs.costs[party].level, signs.pays[party].level))
     goods = [p for (way, p) in flows if way == "out" and p in signs.costs and p not in names and p not in signs.whole and p not in signs.round_trip]
     if signs.leaving and not signs.round_trip and goods:
         largest = signs.costs[max(goods, key=lambda p: signs.costs[p].level)]
-        lost = -sum(signs.pays[p].slope for p in signs.leaving)
-        largest.slope = min(largest.slope, -min(lost, BUYS_LESS * largest.level))
+        gone = sum(once for _, once in signs.leaving.values())  # in the end it buys less by no more than what its customers took away
+        largest.slope = min(largest.slope, -min(gone / SPAN, BUYS_LESS * largest.level))
     if signs.sales and signs.season and sum(signs.season.values()) > 2 * sum(f.level for f in signs.costs.values()) * len(signs.season):
         signs.lots, signs.season = signs.season, {}  # far above its everyday trade: bought only when there is room
         signs.advance = bool(bought_by)
     return signs
+
+
+def spent_on(statement: Any, since: int, week: int, history: Any = None) -> bool | None:
+    """What a first step of new trade was spent on, from the account alone: True when it went to something the business did not pay for
+    before, False when it was drawn as cash (closed files 2 and 3), None when nothing new shows yet."""
+    found = [r for r in rows(history) + rows(statement) if r[0] < week and r[1] == "out"]
+    before = {party for w, _, party, _ in found if w < since}
+    new = {party for w, _, party, _ in found if w >= since and party not in before}
+    if any(re.search(r"\bcash\b|withdraw", party.lower()) for party in new):
+        return False
+    return True if new else None
+
+
+def sold_elsewhere(signs: Signs, statement: Any, week: int, stopped: dict[str, int], names: set[str], after: int) -> None:
+    """For a supplier whose customer stopped trading. Until what that customer took can be seen sold to others, the customer counts at
+    what it used to pay, and the forecast says what part returns and when. Once it is seen, the account itself speaks.
+    `stopped`: the customers that stopped, by the name on the statement, with the week of the last payment or later."""
+    flows = _flows([r for r in rows(statement) if r[0] < week])
+    seen = []
+    for party, at in stopped.items():
+        paid = flows.get(("in", party))
+        if not paid or party not in signs.pays:
+            continue
+        signs.leaving.pop(party, None)
+        last = max(paid)
+        before = [paid.get(w, 0) for w in range(last - SPAN, last + 1) if paid.get(w, 0)]
+        if week - last > after + 1:
+            seen.append(last)
+            signs.pays[party] = Flow(0.0)
+        else:
+            signs.pays[party] = Flow(_middle(before))
+    for (way, party), paid in flows.items() if seen else ():
+        if way != "in" or party in names or party not in signs.pays:
+            continue
+        lately = sum(paid.get(w, 0) for w in range(week - 2, week)) / 2
+        earlier = sum(paid.get(w, 0) for w in range(max(seen) - 3, max(seen) + 1)) / 4
+        if lately > (1 + CLEAR_TREND) * earlier:
+            signs.pays[party] = Flow(lately)
+            signs.shrinking.pop(party, None)
 
 
 def tell_apart(all_signs: dict[str, Signs], statements: dict[str, Any], week: int, judged: dict[str, Any] | None = None) -> None:
@@ -227,10 +272,10 @@ def tell_apart(all_signs: dict[str, Signs], statements: dict[str, Any], week: in
                 paid = fl.get(("in", party))
                 if other == name or not paid or party in all_signs[other].slowed and all_signs[other].slowed[party].usual > 3 * slow.usual:
                     continue
-                start = week - LOOK
+                start = max(week - LOOK, slow.since + 1)  # what it paid others before it broke off here says nothing of now
                 before = range(first[other], start)
                 was += sum(paid.get(w, 0) for w in before) / max(len(before), 1)
-                now += sum(paid.get(w, 0) for w in range(start, week)) / LOOK
+                now += sum(paid.get(w, 0) for w in range(start, week)) / max(week - start, 1)
             nothing = slow.last < 0.02 * slow.usual
             slow.kind = LATE if was and now >= 0.5 * was else GONE if nothing else WEAK if was else UNSEEN  # one that is only late still sends a little
             moved = SAID.get(said.get("cause"), 0)

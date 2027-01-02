@@ -24,6 +24,20 @@ def test_a_payer_that_broke_off_is_looked_for_on_the_other_accounts(here, elsewh
     assert (slow.kind, slow.since, slow.usual) == (kind, -3, 200) and not signs["B01"].leaving
 
 
+def test_what_a_payer_paid_others_before_it_broke_off_does_not_make_it_late():
+    mine = listed(*TRADE, ("in", "Bureau", lambda w: 200 if w < -3 else 20))
+    others = listed(*TRADE, ("in", "Bureau", lambda w: 140 if w < -3 and w % 2 == 0 else 0))
+    signs = {"B01": read(mine, None, 2), "B02": read(others, None, 2)}
+    tell_apart(signs, {"B01": mine, "B02": others}, 2)
+    assert signs["B01"].slowed["Bureau"].kind == WEAK
+
+
+@pytest.mark.parametrize("week", [2, 5, 8])
+def test_a_long_silence_does_not_become_the_usual_sum(week):
+    short = listed(*TRADE, ("in", "Bureau", lambda w: 200 if w < -3 else 20), first=-7, last=week)
+    assert read(short, None, week).slowed["Bureau"].usual == 200
+
+
 def test_a_customer_that_fades_over_a_year_is_leaving_and_not_late():
     signs = read(listed(*TRADE, ("in", "Builder", lambda w: max(300 - 4.5 * (w + 59), 0))), None, 2)
     assert "Builder" in signs.leaving and not signs.slowed
@@ -83,3 +97,23 @@ def test_a_payer_that_is_silent_is_gone_whatever_is_said_of_timing():
     signs = {"B01": read(mine, None, 2)}
     tell_apart(signs, {"B01": mine}, 2, {"B01": {"cause": "timing"}})
     assert signs["B01"].slowed["Bureau"].kind == GONE and signs["B01"].slowed["Bureau"].back <= 0.1
+
+
+def test_trade_taken_over_from_a_stopped_customer_is_counted_once():
+    from desk.diagnosis import Signs, read, sold_elsewhere
+
+    rows_to = lambda last: {"rows": [f"{w}|in|Buyer|100" for w in range(-7, 5)] + [f"{w}|in|Counter|{200 if w < 8 else 270}" for w in range(-7, last)] + [f"{w}|out|Goods|290" for w in range(-7, last)]}
+    early, late = read(rows_to(6), None, 6, {"Buyer"}), read(rows_to(11), None, 11, {"Buyer"})
+    sold_elsewhere(early, rows_to(6), 6, {"Buyer": 5}, {"Buyer"}, 3)
+    sold_elsewhere(late, rows_to(11), 11, {"Buyer": 5}, {"Buyer"}, 3)
+    assert early.pays["Buyer"].level == 100 and early.pays["Counter"].level == 200  # the forecast says what part comes back
+    assert late.pays["Buyer"].level == 0 and late.pays["Counter"].level == 270  # the account shows it
+
+
+def test_what_a_first_step_was_spent_on_is_read_from_the_account():
+    from desk.diagnosis import spent_on
+
+    account = lambda *new: {"rows": ["0|out|Goods|100", "1|out|Goods|100", *new]}
+    assert spent_on(account(), 1, 3) is None
+    assert spent_on(account("2|out|Delivery vans and drivers|90"), 1, 3) is True
+    assert spent_on(account("2|out|Cash withdrawals, head office|90"), 1, 3) is False

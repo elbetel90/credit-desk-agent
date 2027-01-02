@@ -16,7 +16,7 @@ PASSES = 2
 CLEAR_BOOK = 0.02  # a plan has to be worth this part of all that is drawn more than doing nothing
 FIRST_LOOK = 12  # outcomes looked at while searching; the plan that is kept is measured on all of them
 ROOM = 1.04  # what is needed may be a little more than forecast
-UNASKED = 1.25  # of the opening limit: cover for a borrower that did not ask
+UNASKED = 1.6  # of the opening limit: cover for a borrower that did not ask, such as a sound supplier whose customers stopped
 SURE = 0.8  # covered in this share of the outcomes
 
 
@@ -88,6 +88,9 @@ class Planner:
             a = self.accounts[n]
             if lump(a.signs) and sum(n in e.ran_out for e in free) < 0.5 * len(free):
                 self.floors[n] = max(self.floors.get(n, 0), min(a.drawn + a.waiting + lump(a.signs), a.limit))
+        # Only a need with a date, a season, keeps its room empty until then. What the others may need later is found when it comes:
+        # room kept for one is room that another cannot draw.
+        self.floors = {n: f if (a := self.accounts[n]).signs.season else min(f, a.drawn + a.waiting + lump(a.signs)) for n, f in self.floors.items()}
         self._seen = {}
         choices = self._choices(free)
         kept = {n: float(max(a.limit, a.drawn)) for n, a in self.accounts.items()}
@@ -103,7 +106,7 @@ class Planner:
             starts.append((caps, [n] + [m for m in sound_first if m != n]))
         # So are lots that a buyer has paid towards: they need room in their weeks, and the idle room of the others, above its floor, pays.
         idle = {m: choices[m][0] for m in self.live}
-        for n in [n for n in self.live if self.accounts[n].committed and self.accounts[n].signs.lots]:
+        for n in [n for n in self.live if self.accounts[n].venture or self.accounts[n].committed and self.accounts[n].signs.lots]:
             starts.append((idle | {n: choices[n][-1]}, [n] + [m for m in sound_first if m != n]))
         found = [self._climb(*start, choices, few) for start in starts]
         caps, order = max(found, key=lambda f: self.value(*f, self.cases))
