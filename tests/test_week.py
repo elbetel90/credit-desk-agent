@@ -133,8 +133,8 @@ def test_each_agent_asks_the_model_set_for_it():
     agents.analyse(model, "B01", None, "s", None, None, None, "")
     assert model.tier == "analyst"
     agents.challenge(model, "B01", 1, 2, None, "s", None)
-    assert model.tier == "judge"
-    assert set(agents.TIERS.values()) <= set(settings()["tiers"])
+    assert model.tier == "deep"  # there is time for the stronger one
+    assert {*agents.TIERS.values(), agents.DEEP} <= set(settings()["tiers"])
 
 
 def page(**over):
@@ -279,8 +279,8 @@ def test_a_model_that_is_too_slow_does_not_hold_up_the_week(monkeypatch):
         def complete(self, **_):
             time.sleep(3)
 
-    monkeypatch.setattr(agents, "ANSWER_BY", {"allocator": 2.2})
-    monkeypatch.setattr(agents, "_week_began", [time.monotonic()])
+    monkeypatch.setattr(agents, "ANSWER_BY", {"allocator": 0.022})
+    monkeypatch.setattr(agents, "_week", [time.monotonic(), 100.0])
     began = time.monotonic()
     assert agents.ask(Slow(), "allocator", "", lambda a: True) is None and time.monotonic() - began < 2.8
 
@@ -302,3 +302,24 @@ def test_a_raise_is_made_as_far_as_the_desk_says_it_is_free(quarter, monkeypatch
     monkeypatch.setattr(weeks.Reader, "read_week", less_free)
     quarter(Script({"limits": []}))
     assert sent == [1_200]
+
+
+def test_the_stronger_model_is_asked_when_there_is_time_and_the_other_when_it_fails(monkeypatch):
+    import time
+
+    from desk import agents
+    from desk.llm import Answer, SpendLimit
+
+    class Two:
+        asked = []
+
+        def complete(self, *, tier, **_):
+            self.asked.append(tier)
+            if tier == "deep":
+                raise SpendLimit("too dear")
+            return Answer("{}", "m", 1, 1, 0.0)
+
+    for lasts, asked in ((300.0, ["deep", "judge"]), (60.0, ["judge"])):
+        Two.asked = []
+        monkeypatch.setattr(agents, "_week", [time.monotonic(), lasts])
+        assert agents.ask(Two(), "allocator", "", lambda a: True) == {} and Two.asked == asked

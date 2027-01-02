@@ -1,6 +1,6 @@
 # Credit desk: design
 
-Status: fourteen practice runs, all scored 0. In the last one every limit was set in time, but the two visits of week 1 missed the borrowers whose payers had broken off, and the one that asked for new trade got no first step. Both are changed since; the change has not yet been in a run.
+Status: fifteen practice runs. Fourteen scored 0, the last one 14: both suppliers with signed papers were carried until they were paid, and a false story of new trade cost one small step. Changed since, not yet in a run: answers are given the real length of the week, and Opus 5.6 is used where there is time.
 
 ## Rule of the design
 
@@ -30,8 +30,8 @@ tick -> controller: store it, skip if already worked
 | Agent | Job | Tools | Model |
 |---|---|---|---|
 | Analyst, one call per borrower | Is the money moving? Can it repay? Chance it stops trading; what it has to draw, and what proves that comes back | none | Haiku 5.5 |
-| Allocator, one call | Check the plan for the whole book against what no sum shows, and change it with a reason; security; sees requests, file notes and visits | none | GLM 5.4 |
-| Challenger, only when triggered | Find evidence against a move; spot lending that only keeps a failing business alive | none | GLM 5.4 |
+| Allocator, one call | Check the plan for the whole book against what no sum shows, and change it with a reason; security; sees requests, file notes and visits | none | Opus 5.6 with 75 seconds or more left, else GLM 5.4 |
+| Challenger, only when triggered | Find evidence against a move; spot lending that only keeps a failing business alive | none | Opus 5.6, else GLM 5.4 |
 
 ## Context
 
@@ -73,7 +73,7 @@ outside the account (visit, file, market) can nearly rule it out.
 - a loss is charged also to those who live on the borrower's payments, and one that cannot repay at the end counts as lost
 - papers the officer saw decide about a late payer: approved by the payer, it paid in all seven saved accounts carried to that week, 11 weeks after it broke off; not signed, it never paid (four accounts, closed file 9). One that pays others less too pays only about 30% of what it owes (two accounts)
 - what was spent on new trade brings back half of it a week from the third week on (closed file 2). With that the forecast also gives back the weekly limits of the building supplier in the brief's quarter, which lived on about 70% of its request
-- each agent has to answer in time (50, 75 and 95 seconds into a two-minute week); without the allocator the plan is carried out as it is
+- each agent has to answer in time (55%, 85% and 95% of the week, whose length is measured from the run's own clock up to midnight); without the allocator the plan is carried out as it is
 - a raise that is more than the desk says is free is made smaller, not lost
 - only a need with a date, a season, keeps its room empty. Room kept for one is room another cannot draw, and a desk over its funds can raise nobody
 - a supplier whose customer stopped gets nothing from that trade for three weeks, then sells 70% of it to others, and nearly all after two months (two saved accounts, closed file 4): it is carried over the gap
